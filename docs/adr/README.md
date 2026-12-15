@@ -1,0 +1,17 @@
+# Registro de decisiones de arquitectura (ADR)
+
+Un ADR documenta una decisión importante: el contexto, lo que se eligió, las alternativas y sus consecuencias. No se editan una vez aceptados. Si una decisión cambia, se escribe un ADR nuevo que reemplaza al anterior y este se marca como `Reemplazado`.
+
+| ADR | Decisión | Estado |
+|---|---|---|
+| [0001](0001-registrar-decisiones-con-adr.md) | Registrar las decisiones con ADR | Aceptado |
+| [0002](0002-transferencia-interna-atomica-y-saga-interbancaria.md) | Transferencia interna atómica y saga solo para la interbancaria | Aceptado |
+| [0003](0003-consultas-http-y-ordenes-por-kafka.md) | Consultas por HTTP, órdenes por Kafka con outbox e inbox | Aceptado |
+| [0004](0004-keycloak-como-proveedor-de-identidad.md) | Keycloak como proveedor de identidad | Aceptado |
+| [0005](0005-spring-boot-4-2-y-spring-cloud-2026-0.md) | Spring Boot 4.2 y Spring Cloud 2026.0 | Aceptado |
+| [0006](0006-resilience4j-para-llamadas-http.md) | Resilience4j para las llamadas HTTP salientes | Aceptado |
+| [0007](0007-gateway-web-mvc.md) | Spring Cloud Gateway sobre Web MVC | Aceptado |
+| [0008](0008-hexagonal-selectiva-con-archunit.md) | Arquitectura hexagonal selectiva, verificada con ArchUnit | Aceptado |
+| [0009](0009-monorepo-y-docker-compose.md) | Monorepo, Docker Compose y sin Config Server | Aceptado |
+| [0010](0010-idioma-y-uso-del-repositorio.md) | Idioma del proyecto y uso del repositorio | Aceptado |
+| [0011](0011-contrato-de-errores-y-paginacion.md) | Problem Details para errores y paginación por cursor | Aceptado |

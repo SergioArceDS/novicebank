@@ -1,0 +1,403 @@
+# NoviceBank: diseño y arquitectura
+
+Estado: **v0.3**, 14 de diciembre de 2026. Las decisiones de base están confirmadas en la [sección 12](#12-decisiones-confirmadas).
+
+| Documento | Contenido |
+|---|---|
+| [Casos de uso](casos-de-uso/README.md) | Requisitos y criterios de aceptación por fase |
+| [Convenciones de la API](api/convenciones.md) | Autenticación, importes, idempotencia, errores y paginación |
+| [Mensajes](api/mensajes.md) | Topics y contratos de Kafka |
+| [ADR](adr/README.md) | Decisiones de arquitectura y sus alternativas |
+
+## 1. Objetivo
+
+NoviceBank es un mini banco de demostración que permite abrir cuentas y mover dinero entre ellas. Es un proyecto de referencia para desarrolladores backend sin experiencia que quieren un portafolio con problemas reales de sistemas distribuidos, no otro CRUD.
+
+El criterio para incluir una tecnología es que resuelva un problema que el dominio ya tiene. Cada patrón debe poder explicarse en una entrevista con la pregunta "¿qué pasaría si lo quitas?".
+
+### Invariantes del sistema
+
+El proyecto está bien hecho si estas reglas se cumplen siempre, también con reintentos, caídas y concurrencia:
+
+1. **El dinero no se crea ni se destruye.** La suma de todos los asientos contables, por moneda, es cero.
+2. **Ninguna cuenta de cliente gasta más de lo que tiene.** El saldo disponible nunca es negativo.
+3. **Una orden se ejecuta una sola vez**, aunque el cliente, Kafka o la red la repitan.
+4. **Toda transferencia llega a un estado final** o queda señalada para revisión manual.
+5. **Cada cliente solo ve y mueve su propio dinero.**
+
+### Fuera de alcance en la v1
+
+Frontend, tarjetas, préstamos, intereses, comisiones, cambio de divisas y un proceso real de verificación de identidad (KYC).
+
+## 2. La decisión que da forma al diseño
+
+Una transferencia entre dos cuentas del mismo banco **no necesita una saga**. Si ambas cuentas viven en la misma base de datos, una transacción ACID es más simple y más segura. Separar el débito y el crédito en dos servicios solo para usar una saga sería complejidad artificial.
+
+Por eso hay dos tipos de transferencia, y cada uno justifica patrones distintos:
+
+| Tipo | Problema | Solución |
+|---|---|---|
+| **Interna** (NoviceBank → NoviceBank) | Concurrencia y atomicidad | Un único asiento contable en una transacción ACID |
+| **Interbancaria** (NoviceBank → otro banco) | Un tercero lento, que falla y que no participa en nuestra transacción | Saga con reserva de fondos, compensación y conciliación |
+
+## 3. Componentes
+
+```mermaid
+flowchart TB
+    client["Cliente (Swagger UI / Postman)"]
+    kc["Keycloak"]
+    gw["api-gateway"]
+    eureka["discovery-server (Eureka)"]
+
+    subgraph negocio["Servicios de negocio"]
+        acc["account-service (x2)"]
+        trf["transfer-service"]
+        ntf["notification-service"]
+    end
+
+    accdb[("account_db")]
+    trfdb[("transfer_db")]
+    ntfdb[("notification_db")]
+    kafka{{"Kafka"}}
+    net["clearing-network-simulator (sistema externo)"]
+
+    client -->|"login OIDC"| kc
+    client -->|"REST + JWT"| gw
+    gw --> acc
+    gw --> trf
+    gw --> ntf
+    trf -->|"consulta HTTP balanceada"| acc
+    trf -->|"HTTP con Resilience4j"| net
+    trf <-->|"comandos y eventos"| kafka
+    acc <-->|"comandos y eventos"| kafka
+    kafka --> ntf
+    acc --- accdb
+    trf --- trfdb
+    ntf --- ntfdb
+    gw -.->|"descubrimiento"| eureka
+    trf -.->|"descubrimiento"| eureka
+    acc -.->|"registro"| eureka
+```
+
+Los tres servicios de negocio y el gateway se registran en Eureka. El diagrama solo dibuja las relaciones más relevantes.
+
+`account-service` corre con **dos instancias** a propósito, por tres motivos:
+
+- **Balanceo de carga:** sin varias instancias, Eureka y Spring Cloud LoadBalancer no tendrían nada que repartir.
+- **Concurrencia real:** un `synchronized` o un lock en memoria solo protege a una instancia. Con dos, el único control válido sobre el saldo es el de la base de datos, que es lo que pasa en producción.
+- **Kafka:** las dos instancias forman un consumer group y se reparten las particiones. Si una cae, la otra asume su trabajo.
+
+Se elige `account-service` porque es el que más tráfico recibe y el que guarda el dinero. Escalar el resto no enseñaría nada nuevo.
+
+| Componente | Responsabilidad | No hace |
+|---|---|---|
+| **account-service** | Cuentas, saldos, reservas de fondos y libro mayor. Única autoridad sobre el dinero. | No sabe qué es una red interbancaria |
+| **transfer-service** | Ciclo de vida de la transferencia, idempotencia HTTP y orquestación de la saga | No modifica ni guarda saldos |
+| **notification-service** | Bandeja de avisos del cliente, construida a partir de eventos | No participa en la decisión de transferir |
+| **api-gateway** | Enrutado, validación de JWT, límite de peticiones y CORS | No contiene lógica de negocio |
+| **discovery-server** | Registro de instancias | |
+| **clearing-network-simulator** | Simula la red externa: demoras, errores, rechazos y respuestas perdidas | No se registra en Eureka porque representa a un tercero |
+
+**No hay `customer-service` en la v1.** Keycloak ya resuelve registro, login, contraseñas y roles. Un servicio propio de usuarios solo guardaría nombre y correo, y además habría que mantenerlo sincronizado con Keycloak: sería un CRUD sin reglas de negocio. Las cuentas guardan el `sub` del token como identificador del propietario. Tendría sentido añadirlo con un proceso de alta con reglas propias, como verificación de identidad (KYC) o límites por perfil de cliente.
+
+## 4. Comunicación entre servicios
+
+> Las consultas van por HTTP. Las órdenes que mueven dinero van por Kafka.
+
+- **HTTP síncrono:** `transfer-service` hace una validación previa en `account-service` (`GET /api/v1/transfer-eligibility`). Comprueba que las cuentas existen, están activas y comparten moneda, que la de origen pertenece al usuario y que el saldo disponible alcanza. Sirve para responder errores de inmediato.
+- **Kafka:** si `account-service` está caído, la orden espera en el topic y se procesa al volver. No se pierde ni bloquea al cliente.
+
+La validación previa es una ayuda, no una garantía: los datos pueden cambiar un instante después. `account-service` **vuelve a validar todo** al ejecutar la orden, incluida la propiedad de la cuenta. Eso permite un fallback legítimo: con el circuito abierto, la transferencia se acepta como `PENDING` y la decisión queda en manos de la validación definitiva.
+
+### Topics
+
+| Topic | Productor | Consumidor | Mensajes |
+|---|---|---|---|
+| `ledger.commands.v1` | transfer | account | `PostInternalTransfer`, `ReserveFunds`, `CaptureFunds`, `ReleaseFunds` |
+| `ledger.events.v1` | account | transfer | `InternalTransferPosted`, `FundsReserved`, `FundsCaptured`, `FundsReleased`, `LedgerCommandRejected` |
+| `transfer.events.v1` | transfer | notification | `TransferCompleted`, `TransferRejected` |
+
+- **Clave de partición:** `transferId`, para conservar el orden dentro de cada transferencia.
+- **Sobre común:** `eventId`, `type`, `schemaVersion`, `occurredAt`, `correlationId` y `payload`.
+- **Formato:** JSON con JSON Schema versionado en el repositorio. Avro con Schema Registry queda como extensión.
+- **Errores:** reintentos acotados con backoff para fallos transitorios y un dead-letter topic (DLT) por cada topic consumido. Un rechazo de negocio, como saldo insuficiente, es un evento normal y nunca va al DLT.
+
+## 5. Flujos principales
+
+### 5.1 Transferencia interna
+
+```mermaid
+sequenceDiagram
+    actor C as Cliente
+    participant G as api-gateway
+    participant T as transfer-service
+    participant K as Kafka
+    participant A as account-service
+    participant N as notification-service
+
+    C->>G: POST /api/v1/transfers + Idempotency-Key
+    G->>T: Petición con JWT
+    T->>A: Validación previa (HTTP)
+    A-->>T: Cuentas válidas
+    Note over T: Una transacción: clave + transferencia PENDING + outbox
+    T-->>C: 202 Accepted + Location
+    T->>K: PostInternalTransfer
+    K->>A: PostInternalTransfer
+    Note over A: Una transacción: inbox + asiento + saldos + outbox
+    A->>K: InternalTransferPosted
+    K->>T: InternalTransferPosted
+    Note over T: COMPLETED
+    T->>K: TransferCompleted
+    K->>N: TransferCompleted
+    C->>G: GET /api/v1/transfers/{id}
+    G-->>C: 200 COMPLETED
+```
+
+La respuesta es `202 Accepted` porque, en ese momento, el dinero todavía no se ha movido. Responder `201` como si hubiera terminado sería mentirle al cliente.
+
+### 5.2 Transferencia interbancaria
+
+```mermaid
+sequenceDiagram
+    participant T as transfer-service
+    participant A as account-service
+    participant R as Red interbancaria
+
+    T->>A: ReserveFunds (Kafka)
+    A-->>T: FundsReserved
+    T->>R: POST /payments (reference = transferId)
+    alt Aceptado
+        R-->>T: ACCEPTED
+        T->>A: CaptureFunds
+        A-->>T: FundsCaptured
+        Note over T: COMPLETED
+    else Rechazado
+        R-->>T: REJECTED
+        T->>A: ReleaseFunds (compensación)
+        A-->>T: FundsReleased
+        Note over T: REJECTED
+    else Timeout: resultado desconocido
+        Note over T: CONFIRMATION_UNKNOWN, la reserva se mantiene
+        loop Conciliación con backoff
+            T->>R: GET /payments/{reference}
+        end
+        Note over T: Continúa como aceptado o rechazado
+    end
+```
+
+**Un timeout no es un rechazo.** La red pudo haber procesado el pago y haberse perdido la respuesta. Si liberásemos los fondos, el cliente tendría el dinero de vuelta y el destinatario también lo habría recibido. Solo se compensa ante un rechazo explícito.
+
+- Si la red responde que no conoce la referencia, se reenvía con la **misma** referencia. Es seguro porque la red es idempotente.
+- Si se agota el plazo de conciliación, la transferencia pasa a `MANUAL_REVIEW` con los fondos aún reservados.
+- La llamada a la red ocurre fuera de cualquier transacción de base de datos, para no retener conexiones mientras se espera a un tercero.
+
+### 5.3 Estados de la transferencia
+
+```mermaid
+stateDiagram-v2
+    [*] --> PENDING
+    PENDING --> COMPLETED: interna contabilizada
+    PENDING --> REJECTED: orden rechazada
+    PENDING --> FUNDS_RESERVED: interbancaria reservada
+    FUNDS_RESERVED --> CAPTURING: red acepta
+    FUNDS_RESERVED --> RELEASING: red rechaza
+    FUNDS_RESERVED --> CONFIRMATION_UNKNOWN: timeout
+    CONFIRMATION_UNKNOWN --> CAPTURING: conciliada, aceptada
+    CONFIRMATION_UNKNOWN --> RELEASING: conciliada, rechazada
+    CONFIRMATION_UNKNOWN --> MANUAL_REVIEW: plazo agotado
+    MANUAL_REVIEW --> CAPTURING: operador confirma
+    MANUAL_REVIEW --> RELEASING: operador descarta
+    CAPTURING --> COMPLETED
+    RELEASING --> REJECTED
+    COMPLETED --> [*]
+    REJECTED --> [*]
+```
+
+Las transiciones viven en el agregado `Transfer`. Un evento duplicado o tardío que no corresponda al estado actual se ignora y se registra. Un vigilante detecta las transferencias que llevan demasiado tiempo en un estado intermedio.
+
+## 6. Modelo de dominio y datos
+
+Cada servicio tiene su propia base de datos PostgreSQL y su usuario. En local comparten instancia para ahorrar memoria, pero ninguno puede leer la base de otro.
+
+### account-service
+
+| Tabla | Contenido |
+|---|---|
+| `account` | Número, propietario, tipo (`CUSTOMER`, `SYSTEM`), moneda, estado, saldo contable y saldo retenido |
+| `ledger_transaction` | Operación contable, única por `transferId` y tipo |
+| `ledger_entry` | Asientos inmutables de débito y crédito |
+| `fund_hold` | Reservas: `ACTIVE`, `CAPTURED`, `RELEASED` |
+| `inbox_message`, `outbox_message` | Deduplicación de entrada y publicación fiable |
+
+- **Partida doble:** cada operación genera asientos que suman cero. Un error se corrige con un asiento inverso, nunca editando. El extracto y la auditoría salen de estos datos.
+- **Cuentas de sistema:** `CLEARING` recibe el dinero que sale a otros bancos. `FUNDING` es el origen de los depósitos de demostración, para que tampoco ellos creen dinero de la nada.
+- **Concurrencia:** se bloquean las filas de las cuentas con `SELECT ... FOR UPDATE`, siempre ordenadas por identificador para evitar interbloqueos. Una restricción `CHECK` impide un disponible negativo como última defensa.
+- **Cuentas de sistema sin saldo materializado:** su saldo se calcula sumando asientos. Si se actualizara su fila en cada operación, todas las transferencias interbancarias competirían por el mismo bloqueo.
+
+### transfer-service
+
+`transfer`, `idempotency_record`, `inbox_message` y `outbox_message`.
+
+### Dinero
+
+Value object `Money` con `BigDecimal` y moneda ISO 4217, `NUMERIC(19,4)` en la base de datos y cadena de texto en JSON. Nunca `double`. Cada cuenta tiene una moneda y solo se transfiere entre cuentas de la misma.
+
+## 7. Idempotencia y entrega de mensajes
+
+Hay tres lugares donde una orden puede repetirse y cada uno necesita su propia protección:
+
+| Origen del duplicado | Protección |
+|---|---|
+| El cliente repite el `POST` | `Idempotency-Key` única por usuario y operación, con huella del contenido |
+| Kafka entrega dos veces | Tabla inbox, en la misma transacción que el cambio de negocio |
+| Repetimos la llamada a la red externa | `transferId` como referencia única en el tercero |
+
+La cabecera `Idempotency-Key` es obligatoria en todos los `POST` que ejecutan una orden (abrir cuenta, depósito y transferencia). Su contrato completo está en [`api/convenciones.md`](api/convenciones.md#cabecera-idempotency-key).
+
+La garantía la da una restricción única en la base de datos. Consultar primero e insertar después dejaría una ventana en la que dos peticiones simultáneas pasan a la vez.
+
+**Transactional Outbox:** guardar en la base de datos y publicar en Kafka son dos sistemas sin transacción común. Si el proceso muere entre ambos pasos, se pierde la orden. Por eso el mensaje se guarda en `outbox_message` dentro de la misma transacción y un proceso lo publica después. Se usa sondeo con `FOR UPDATE SKIP LOCKED`; Debezium añadiría infraestructura que la v1 no necesita.
+
+El resultado es entrega **al menos una vez** con **efecto único**. No se afirma *exactly-once*.
+
+## 8. Resiliencia
+
+| Llamada | Timeout de respuesta | Reintentos | Circuit breaker | Al fallar |
+|---|---|---|---|---|
+| transfer → account (consulta) | 1 s | 1 | Sí | Se acepta como `PENDING` |
+| transfer → red externa (envío) | 3 s | 2, misma referencia | Sí, más bulkhead | Timeout: `CONFIRMATION_UNKNOWN`. Circuito abierto: sigue en `FUNDS_RESERVED` y se reintenta luego |
+| transfer → red externa (conciliación) | 2 s | Los de la propia conciliación | Sí | Siguiente ciclo |
+| gateway → servicios | 5 s | Ninguno en `POST` | No | `504` |
+
+Son valores iniciales, que se ajustarán con las pruebas de carga.
+
+- **Un solo responsable de reintentar.** Si reintentan el gateway, el cliente HTTP y el servicio, un fallo se multiplica por todos ellos.
+- **Solo se reintentan fallos transitorios**, con backoff exponencial y jitter. Un `4xx` de validación no se reintenta.
+- **Resilience4j y no el `@Retryable` nativo de Spring Framework 7:** el nativo cubre reintentos y límite de concurrencia, pero no circuit breaker. Usar una sola librería para las llamadas HTTP mantiene clara la composición entre patrones. En los consumidores Kafka se usa el manejo de errores de Spring Kafka.
+
+## 9. Seguridad
+
+- **Keycloak** emite los tokens mediante OpenID Connect. El flujo es Authorization Code con PKCE.
+- **Cada servicio es un resource server** y valida firma, emisor, audiencia y expiración. El gateway también valida, pero no es la única barrera.
+- **Autorización por propietario** dentro del servicio: pedir una cuenta ajena devuelve `404`, para no revelar que existe.
+- **Roles:** `CUSTOMER` opera sus cuentas y `OPERATOR` resuelve las transferencias en `MANUAL_REVIEW`.
+- **Validación previa:** `transfer-service` reenvía el token del usuario, así `account-service` aplica sus propias reglas. De la cuenta destino solo se informa si puede recibir.
+- **Errores** con Problem Details (RFC 9457), sin trazas ni detalles internos.
+- Sin secretos en el repositorio. Las credenciales locales se generan a partir de un `.env.example`.
+
+## 10. Estructura del código
+
+Monorepo Maven, con un módulo y una imagen Docker por servicio.
+
+```text
+novicebank/
+├── docs/                      arquitectura, ADR y casos de uso
+├── contracts/                 JSON Schema de los mensajes
+├── infrastructure/            Docker Compose, Keycloak, observabilidad
+├── discovery-server/
+├── api-gateway/
+├── account-service/
+├── transfer-service/
+├── notification-service/
+├── clearing-network-simulator/
+└── e2e-tests/
+```
+
+Los servicios **no comparten clases de dominio ni DTO**: eso los obligaría a desplegarse juntos. Cada uno define los mensajes que usa y las pruebas los contrastan con `contracts/`. Solo se extraería una librería común para código técnico, como outbox e inbox, si la duplicación lo justifica.
+
+### Arquitectura hexagonal
+
+```text
+com.novicebank.transfer
+├── domain/            agregados, value objects y reglas, Java puro
+├── application/
+│   ├── port/in/       casos de uso que ofrece el servicio
+│   ├── port/out/      lo que necesita del exterior
+│   └── service/       implementación y límites transaccionales
+└── infrastructure/
+    ├── in/            REST, consumidores Kafka, tareas programadas
+    ├── out/           JPA, outbox, clientes HTTP
+    └── config/
+```
+
+- `domain` no depende de Spring ni de JPA. `application` no conoce `infrastructure`. **ArchUnit** hace fallar el build si se incumple.
+- Se aplica en `account-service` y `transfer-service`, que tienen reglas que proteger. `notification-service`, el gateway y el simulador usan una estructura por capas simple: ahí la hexagonal solo añadiría archivos.
+
+## 11. Stack, pruebas y plan
+
+### Stack
+
+| Área | Elección |
+|---|---|
+| Base | Java 21, Spring Boot 4.2.0, Spring Cloud 2026.0.0, Maven Wrapper |
+| Gateway | Spring Cloud Gateway Server Web MVC con virtual threads |
+| Descubrimiento y balanceo | Eureka y Spring Cloud LoadBalancer |
+| Resiliencia | Resilience4j 2.4.0, módulo `resilience4j-spring-boot4` (gestionado por Spring Cloud) |
+| Datos | PostgreSQL, Spring Data JPA, Flyway |
+| Mensajería | Kafka en modo KRaft, Spring Kafka |
+| Identidad | Keycloak |
+| API | springdoc-openapi 3.3.0 |
+| Observabilidad | OpenTelemetry, Micrometer, Grafana con Prometheus, Loki y Tempo |
+| Pruebas | JUnit, Testcontainers, WireMock, ArchUnit |
+
+- **Gateway Web MVC y no WebFlux:** todo el proyecto queda con un único modelo de programación bloqueante, más fácil de aprender y depurar. Los virtual threads cubren la concurrencia que se necesita aquí.
+- **Sin Config Server:** con pocos servicios, las variables de entorno bastan y se evita otra pieza que debe estar viva al arrancar.
+- **Eureka y Kubernetes se solapan:** Kubernetes ya ofrece descubrimiento y balanceo. Eureka se usa con Docker Compose y se desactiva con un perfil en Kubernetes.
+
+### Pruebas
+
+- **Dominio:** unitarias, sin Spring. Son la mayoría.
+- **Adaptadores:** PostgreSQL y Kafka reales con Testcontainers; la red externa con WireMock.
+- **Extremo a extremo:** pocas, sobre los flujos de la sección 5.
+- **Las que demuestran el diseño:**
+  - 1.000 transferencias concurrentes cruzadas terminan con suma cero y ningún saldo negativo.
+  - 50 peticiones simultáneas con la misma clave crean una sola transferencia.
+  - Con `account-service` detenido, una transferencia aceptada se completa cuando vuelve.
+  - Si la red procesa el pago y pierde la respuesta, la conciliación lo completa sin duplicarlo.
+
+### Fases
+
+Cada fase termina en algo que funciona y se puede mostrar.
+
+| Fase | Entrega | Qué se aprende |
+|---|---|---|
+| **0. Cimientos** | Monorepo, Docker Compose, CI y reglas de ArchUnit | Base profesional |
+| **1. Cuentas** | Abrir cuenta, depósito de demostración, saldo y extracto, con JWT | Hexagonal, libro mayor, OAuth2, idempotencia HTTP |
+| **2. Transferencia interna** | Flujo 5.1 completo con validación previa simple y trazas distribuidas | Kafka, outbox, inbox, concurrencia |
+| **3. Borde** | Gateway, Eureka, dos instancias de cuentas, balanceo y circuit breaker en la validación previa | Enrutado, balanceo, circuit breaker |
+| **4. Interbancaria** | Simulador y flujo 5.2 completo | Saga, compensación, conciliación |
+| **5. Operación** | Notificaciones, límite de peticiones, dashboards y pruebas de carga | Observabilidad y fallos provocados |
+| **6. Despliegue** | Kubernetes y después AWS | Probes, escalado, infraestructura como código |
+
+Las trazas entran en la fase 2 porque depurar un flujo asíncrono sin ellas es ir a ciegas. El contexto de traza se guarda en el outbox para no perderlo entre la petición y la publicación.
+
+### Casos de uso
+
+La especificación detallada está en [`casos-de-uso/`](casos-de-uso/README.md). UC-01 a UC-06 ya están especificados; el resto se especificará al cerrar la fase 3.
+
+| ID | Caso de uso | Fase |
+|---|---|---|
+| UC-01 | Abrir una cuenta | 1 |
+| UC-02 | Recibir un depósito de demostración | 1 |
+| UC-03 | Consultar cuentas y saldo | 1 |
+| UC-04 | Consultar el extracto paginado | 1 |
+| UC-05 | Transferir a otra cuenta de NoviceBank | 2 |
+| UC-06 | Consultar una transferencia y el historial | 2 |
+| UC-07 | Transferir a otro banco | 4 |
+| UC-08 | Conciliar una transferencia sin confirmar | 4 |
+| UC-09 | Resolver una transferencia en revisión manual | 4 |
+| UC-10 | Consultar las notificaciones | 5 |
+
+## 12. Decisiones confirmadas
+
+| # | Decisión | Elección | Motivo |
+|---|---|---|---|
+| D1 | Alcance de la v1 | Fases 0 a 5, con transferencia interbancaria. Kubernetes y AWS van después | Sin la interbancaria, la saga y buena parte de la resiliencia pierden su motivo |
+| D2 | Identidad | Keycloak | Estándar, realista y sin código de autenticación propio |
+| D3 | Versiones | Spring Boot 4.2.0 con Spring Cloud 2026.0.0 | Ver la nota siguiente |
+| D4 | Idioma | Código en inglés, documentación en español, README en ambos idiomas | |
+| D5 | Uso del repositorio | Proyecto terminado y documentado, con una etiqueta Git por fase | Permite seguir la evolución del diseño paso a paso |
+
+**Nota sobre D3.** Se valoró Boot 4.1.3 con Spring Cloud 2025.1.5 por tener más rodaje, pero se descartó. El starter de circuit breaker de esa línea (`spring-cloud-circuitbreaker-resilience4j` 5.0.3) trae Resilience4j 2.3.0 con su módulo `resilience4j-spring-boot3`, pensado para Boot 3. Habría que forzar versiones a mano, justo el tipo de error que se quería evitar. En la línea 4.2 (circuit breaker 5.1.0), Spring Cloud gestiona `resilience4j-spring-boot4` 2.4.0 de forma nativa. Además, Boot 4.2 tendrá soporte durante más tiempo y sus parches se aplicarán sin cambios en el código.
+
+Estas decisiones y las principales de diseño están registradas como [ADR](adr/README.md).

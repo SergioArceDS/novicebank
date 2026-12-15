@@ -1,0 +1,111 @@
+# Contratos de mensajes (Kafka)
+
+Los mensajes forman parte de la API pública de cada servicio, igual que sus endpoints. En la fase 2 se publicará un JSON Schema por mensaje en `contracts/`, y las pruebas de cada servicio comprobarán que lo que produce y lo que consume lo cumple.
+
+## Topics
+
+| Topic | Productor | Consumidor | Clave | Particiones (local) | Fase |
+|---|---|---|---|---|---|
+| `ledger.commands.v1` | transfer-service | account-service | `transferId` | 3 | 2 |
+| `ledger.events.v1` | account-service | transfer-service | `transferId` | 3 | 2 |
+| `transfer.events.v1` | transfer-service | notification-service | `transferId` | 3 | 5 |
+
+- Cada topic consumido tiene su dead-letter topic con el sufijo `-dlt`, por ejemplo `ledger.commands.v1-dlt`.
+- Los topics se crean de forma explícita al levantar la infraestructura. La creación automática de topics está desactivada.
+- Con 3 particiones, las dos instancias de `account-service` se reparten el trabajo.
+
+## Sobre común
+
+Todos los mensajes comparten esta estructura en el valor:
+
+```json
+{
+  "messageId": "5f4e3d2c-1b0a-4987-8654-3210fedcba98",
+  "type": "PostInternalTransfer",
+  "schemaVersion": 1,
+  "occurredAt": "2026-12-14T16:02:10.512Z",
+  "payload": { }
+}
+```
+
+| Campo | Descripción |
+|---|---|
+| `messageId` | UUID único del mensaje. Es la clave de deduplicación en la inbox del consumidor |
+| `type` | Nombre del mensaje. El consumidor decide cómo procesarlo según este campo |
+| `schemaVersion` | Versión del contenido de `payload` |
+| `occurredAt` | Momento en que se produjo el hecho o se emitió la orden, en UTC |
+| `payload` | Datos propios de cada mensaje |
+
+**Cabeceras de Kafka:** `traceparent`, con el contexto de traza W3C, y `type`, repetido para poder filtrar sin deserializar.
+
+## Reglas de evolución
+
+- **Cambios compatibles** (se mantiene la versión): añadir un campo opcional. Los consumidores ignoran los campos que no conocen.
+- **Cambios incompatibles** (eliminar o renombrar un campo, cambiar su tipo o su significado): se sube `schemaVersion` y el consumidor admite ambas versiones durante la transición. Si el cambio afecta a todo el topic, se crea uno nuevo con sufijo `v2`.
+- Las órdenes (`commands`) se nombran en imperativo y los hechos (`events`), en pasado.
+
+## Mensajes de la fase 2
+
+### `PostInternalTransfer`
+
+Topic `ledger.commands.v1`. Orden de transfer-service para registrar una transferencia interna.
+
+```json
+{
+  "transferId": "7e6d5c4b-3a29-4180-9f7e-6d5c4b3a2910",
+  "initiatorId": "f1e2d3c4-b5a6-4978-8a9b-0c1d2e3f4a5b",
+  "sourceAccountId": "0d3e1c9a-8a8b-4b5e-9f3c-2a1b7c6d5e4f",
+  "destinationAccountNumber": "731904628559",
+  "amount": "150.00",
+  "currency": "USD",
+  "description": "Dinner"
+}
+```
+
+`initiatorId` es el `sub` del cliente que creó la orden. account-service lo usa para comprobar que la cuenta de origen le pertenece.
+
+### `InternalTransferPosted`
+
+Topic `ledger.events.v1`. La transferencia se registró en el libro mayor.
+
+```json
+{
+  "transferId": "7e6d5c4b-3a29-4180-9f7e-6d5c4b3a2910",
+  "ledgerTransactionId": "9b7a6c5d-4e3f-4a2b-8c1d-0e9f8a7b6c5d",
+  "sourceAccountId": "0d3e1c9a-8a8b-4b5e-9f3c-2a1b7c6d5e4f",
+  "sourceOwnerId": "f1e2d3c4-b5a6-4978-8a9b-0c1d2e3f4a5b",
+  "destinationAccountId": "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
+  "destinationOwnerId": "a9b8c7d6-e5f4-4321-8fed-cba987654321",
+  "amount": "150.00",
+  "currency": "USD",
+  "postedAt": "2026-12-14T16:02:11.034Z"
+}
+```
+
+Los identificadores de los propietarios permiten que `notification-service` avise a ambos clientes en la fase 5, sin consultar a otros servicios.
+
+### `LedgerCommandRejected`
+
+Topic `ledger.events.v1`. La orden no superó las validaciones de account-service.
+
+```json
+{
+  "transferId": "7e6d5c4b-3a29-4180-9f7e-6d5c4b3a2910",
+  "commandType": "PostInternalTransfer",
+  "reason": "INSUFFICIENT_FUNDS"
+}
+```
+
+`reason` toma uno de los motivos de rechazo de [UC-05](../casos-de-uso/UC-05-transferencia-interna.md#motivos-de-rechazo). En la fase 4 se añadirán motivos para las órdenes de reserva, captura y liberación.
+
+## Garantías de entrega
+
+| Aspecto | Garantía |
+|---|---|
+| Entrega | Al menos una vez |
+| Efecto | Único, gracias a la inbox del consumidor |
+| Orden | Garantizado entre mensajes de la misma transferencia, porque comparten clave y partición. No hay orden global entre transferencias |
+| Productor | `acks=all` e idempotencia del productor activada |
+| Consumidor | Commit del offset después de confirmar la transacción de la base de datos |
+
+Con varios publicadores de outbox en paralelo (`SKIP LOCKED`), dos mensajes de la misma transferencia podrían publicarse en distinto orden. No ocurre en la práctica, porque cada transferencia emite su siguiente orden solo después de recibir la respuesta a la anterior. Aun así, los consumidores validan el estado antes de aplicar un mensaje (RF-05.9).
