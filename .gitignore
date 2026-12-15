@@ -24,7 +24,8 @@ buildNumber.properties
 
 # --- Gradle (por si algún módulo lo usa) ---
 .gradle/
-build/
+/build/
+/*/build/
 !gradle/wrapper/gradle-wrapper.jar
 
 # --- Java ---
@@ -49,7 +50,8 @@ replay_pid*
 *.iml
 *.ipr
 *.iws
-out/
+/out/
+/*/out/
 .idea_modules/
 atlassian-ide-plugin.xml
 http-client.private.env.json
@@ -63,9 +65,8 @@ http-client.private.env.json
 .settings/
 .springBeans
 .sts4-cache/
-bin/
-!**/src/main/**/bin/
-!**/src/test/**/bin/
+/bin/
+/*/bin/
 .metadata/
 .recommenders/
 

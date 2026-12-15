@@ -13,8 +13,13 @@ Reglas comunes a todos los endpoints públicos de NoviceBank. Los casos de uso e
 | clearing-network-simulator | 8090 | Fase 4 |
 | discovery-server (Eureka) | 8761 | Fase 3 |
 | Keycloak | 8180 | Fase 0 |
+| PostgreSQL | 5432 | Fase 0 |
+| Kafka (desde el host) | 9092 | Fase 0 |
+| Grafana | 3000 | Fase 0 |
+| OpenTelemetry (gRPC y HTTP) | 4317 y 4318 | Fase 0 |
+| Kafka UI (perfil `tools`) | 8085 | Fase 0 |
 
-Hasta la fase 3 se llama directamente a cada servicio. A partir de entonces, todo el tráfico externo entra por el gateway y los puertos de los servicios dejan de publicarse en el perfil completo de Docker Compose.
+Todos los puertos se publican solo en `127.0.0.1`, para que no sean accesibles desde otros equipos de la red. Hasta la fase 3 se llama directamente a cada servicio. A partir de entonces, todo el tráfico externo entra por el gateway y los puertos de los servicios dejan de publicarse en el perfil completo de Docker Compose.
 
 ## Rutas y versionado
 

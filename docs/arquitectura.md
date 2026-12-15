@@ -291,19 +291,23 @@ Monorepo Maven, con un módulo y una imagen Docker por servicio.
 
 ```text
 novicebank/
+├── compose.yaml               infraestructura local
 ├── docs/                      arquitectura, ADR y casos de uso
-├── contracts/                 JSON Schema de los mensajes
-├── infrastructure/            Docker Compose, Keycloak, observabilidad
-├── discovery-server/
-├── api-gateway/
+├── contracts/                 JSON Schema de los mensajes (fase 2)
+├── infrastructure/            configuración de PostgreSQL, Kafka y Keycloak, y scripts
+├── architecture-rules/        reglas de ArchUnit compartidas
+├── discovery-server/          (fase 3)
+├── api-gateway/               (fase 3)
 ├── account-service/
 ├── transfer-service/
-├── notification-service/
-├── clearing-network-simulator/
-└── e2e-tests/
+├── notification-service/      (fase 5)
+├── clearing-network-simulator/ (fase 4)
+└── e2e-tests/                 (fase 2)
 ```
 
-Los servicios **no comparten clases de dominio ni DTO**: eso los obligaría a desplegarse juntos. Cada uno define los mensajes que usa y las pruebas los contrastan con `contracts/`. Solo se extraería una librería común para código técnico, como outbox e inbox, si la duplicación lo justifica.
+Cada módulo se crea en la fase en la que empieza a usarse.
+
+Los servicios **no comparten clases de dominio ni DTO**: eso los obligaría a desplegarse juntos. Cada uno define los mensajes que usa y las pruebas los contrastan con `contracts/`. Solo se comparte código técnico cuando la duplicación lo justifica. El primer caso es `architecture-rules`: las mismas reglas de ArchUnit las usan los dos servicios hexagonales y tienen pruebas propias que demuestran que detectan las violaciones.
 
 ### Arquitectura hexagonal
 
