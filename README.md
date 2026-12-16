@@ -36,8 +36,8 @@ Each phase ends with a Git tag (`phase-0`, `phase-1`, …) so you can follow how
 | Phase | Delivers | Status |
 |---|---|---|
 | 0. Foundations | Maven monorepo, Docker Compose infrastructure, CI, architecture rules | ✅ Done |
-| 1. Accounts | Open accounts, demo deposits, balances and statements, secured with JWT | ⏳ Next |
-| 2. Internal transfers | Kafka, outbox, inbox, idempotency and concurrency control | Planned |
+| 1. Accounts | Open accounts, demo deposits, balances and statements, secured with JWT | ✅ Done |
+| 2. Internal transfers | Kafka, outbox, inbox, idempotency and concurrency control | ⏳ Next |
 | 3. Edge | Gateway, Eureka, load balancing and circuit breakers | Planned |
 | 4. Interbank transfers | Saga, compensation and reconciliation | Planned |
 | 5. Operations | Notifications, rate limiting, dashboards and load tests | Planned |
@@ -78,12 +78,22 @@ To also start Kafka UI: `docker compose --profile tools up -d`.
 ./mvnw verify
 ```
 
-On Windows PowerShell: `.\mvnw.cmd verify`.
+On Windows PowerShell: `.\mvnw.cmd verify`. Integration tests start PostgreSQL with Testcontainers, so Docker must be running.
+
+### 4. Run account-service
+
+```bash
+./mvnw -pl account-service -am package -DskipTests
+java -jar account-service/target/account-service-0.1.0-SNAPSHOT.jar
+```
+
+It listens on port 8081, applies its Flyway migrations on startup and reads the database credentials from `.env`.
 
 ### Local endpoints
 
 | Service | URL |
 |---|---|
+| account-service | http://localhost:8081 |
 | Keycloak admin console | http://localhost:8180 (user `admin`, password from `.env`) |
 | Grafana | http://localhost:3000 |
 | Kafka UI (`tools` profile) | http://localhost:8085 |
@@ -103,6 +113,24 @@ curl -s -X POST http://localhost:8180/realms/novicebank/protocol/openid-connect/
 ```
 
 The `novicebank-cli` client allows the password grant for local scripts only. Real clients use `novicebank-web` with Authorization Code and PKCE.
+
+### Try the accounts API
+
+With the token in `TOKEN` and an account id in `ACCOUNT`:
+
+```bash
+curl -s -X POST http://localhost:8081/api/v1/accounts \
+  -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" -d '{"currency":"USD"}'
+
+curl -s -X POST http://localhost:8081/api/v1/accounts/$ACCOUNT/demo-deposits \
+  -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" -d '{"amount":"500.00","currency":"USD"}'
+
+curl -s http://localhost:8081/api/v1/accounts/$ACCOUNT/entries -H "Authorization: Bearer $TOKEN"
+```
+
+Repeating a `POST` with the same `Idempotency-Key` returns the original response with `Idempotent-Replayed: true`. The full contract is in the [use cases](docs/casos-de-uso/README.md).
 
 ## Repository layout
 

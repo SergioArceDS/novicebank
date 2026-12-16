@@ -58,7 +58,7 @@ Es obligatoria en los `POST` que ejecutan una orden: abrir cuenta, depósito de 
 | Formato | UUID generado por el cliente, uno por cada operación que quiera ejecutar |
 | Ámbito | La clave es única por usuario (`sub`) y operación. Dos clientes pueden usar la misma sin interferir |
 | Retención | 24 horas. Después la clave se purga y podría volver a ejecutarse |
-| Qué se guarda | El código de estado y el cuerpo de las respuestas `2xx`, junto con una huella SHA-256 del cuerpo de la petición |
+| Qué se guarda | El resultado de la operación, del que se reconstruye la misma respuesta `2xx`, y una huella SHA-256 de la operación y del contenido de la petición |
 
 | Situación | Respuesta |
 |---|---|
@@ -69,7 +69,7 @@ Es obligatoria en los `POST` que ejecutan una orden: abrir cuenta, depósito de 
 | Sin clave | `400` `IDEMPOTENCY_KEY_MISSING` |
 | Clave que no es un UUID | `400` `VALIDATION_FAILED` |
 
-Los errores `4xx` y `5xx` **no consumen la clave**: la operación no se ejecutó, así que el cliente puede corregir y reintentar con la misma. La unicidad la garantiza una restricción en la base de datos, dentro de la misma transacción que la operación.
+Los errores `4xx` y `5xx` **no consumen la clave**: la operación no se ejecutó, así que el cliente puede corregir y reintentar con la misma. La unicidad la garantiza una restricción en la base de datos, dentro de la misma transacción que la operación. El diseño completo está en el [ADR 0012](../adr/0012-idempotencia-en-la-capa-de-aplicacion.md).
 
 ## Errores (RFC 9457)
 
@@ -93,7 +93,7 @@ Todas las respuestas de error usan `Content-Type: application/problem+json`:
 - `code` es el campo que deben usar los clientes. Es estable y está en mayúsculas.
 - `type` deriva de `code`: `urn:novicebank:problem:` seguido del código en minúsculas y con guiones.
 - `errors` solo aparece en los fallos de validación.
-- `traceId` permite buscar la petición en Grafana. Nunca se devuelven trazas de pila ni mensajes internos.
+- `traceId` permite buscar la petición en Grafana. Aparece a partir de la fase 2, cuando se incorpora el trazado distribuido. Nunca se devuelven trazas de pila ni mensajes internos.
 
 ### Códigos comunes
 

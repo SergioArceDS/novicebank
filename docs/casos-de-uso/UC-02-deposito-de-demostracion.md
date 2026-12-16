@@ -132,8 +132,8 @@ Escenario: CA-02.7 Funcionalidad desactivada
 
 ## Tareas de implementación
 
-- [ ] Entidades `LedgerTransaction` y `LedgerEntry` (inmutables) y la regla de partida doble en el dominio.
-- [ ] Migración Flyway de `ledger_transaction`, `ledger_entry` y de las cuentas de sistema.
-- [ ] Caso de uso `MakeDemoDepositUseCase` y su servicio de aplicación.
-- [ ] Propiedad `novicebank.demo.deposits.enabled` con `@ConfigurationProperties` validado.
-- [ ] Pruebas de dominio para la partida doble y pruebas de integración para CA-02.1 a CA-02.7.
+- [x] Entidades `LedgerTransaction` y `LedgerEntry` (inmutables) y la regla de partida doble en el dominio.
+- [x] Migración Flyway de `ledger_transaction`, `ledger_entry` y de las cuentas de sistema.
+- [x] Caso de uso `MakeDemoDepositUseCase` y su servicio de aplicación.
+- [x] Propiedad `novicebank.demo.deposits.enabled` con `@ConfigurationProperties` validado.
+- [x] Pruebas de dominio para la partida doble y pruebas de integración para CA-02.1 a CA-02.7.

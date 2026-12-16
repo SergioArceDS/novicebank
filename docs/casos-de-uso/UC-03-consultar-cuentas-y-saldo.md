@@ -93,6 +93,6 @@ Escenario: CA-03.5 Identificador inválido
 
 ## Tareas de implementación
 
-- [ ] Puerto de consulta `GetAccountsQuery` con proyecciones de solo lectura (`@Transactional(readOnly = true)`).
-- [ ] Filtro por propietario en la consulta a la base de datos, no en memoria.
-- [ ] Pruebas de integración para CA-03.1 a CA-03.5.
+- [x] Puerto de consulta `GetAccountsQuery` con proyecciones de solo lectura (`@Transactional(readOnly = true)`).
+- [x] Filtro por propietario en la consulta a la base de datos, no en memoria.
+- [x] Pruebas de integración para CA-03.1 a CA-03.5.

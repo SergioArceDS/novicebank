@@ -46,10 +46,10 @@ Son configurables por variable de entorno. Estos son sus valores por defecto:
 
 | ID | Caso de uso | Fase | Servicios | Estado |
 |---|---|---|---|---|
-| [UC-01](UC-01-abrir-cuenta.md) | Abrir una cuenta | 1 | account | Especificado |
-| [UC-02](UC-02-deposito-de-demostracion.md) | Recibir un depósito de demostración | 1 | account | Especificado |
-| [UC-03](UC-03-consultar-cuentas-y-saldo.md) | Consultar cuentas y saldo | 1 | account | Especificado |
-| [UC-04](UC-04-consultar-extracto.md) | Consultar el extracto | 1 | account | Especificado |
+| [UC-01](UC-01-abrir-cuenta.md) | Abrir una cuenta | 1 | account | Implementado |
+| [UC-02](UC-02-deposito-de-demostracion.md) | Recibir un depósito de demostración | 1 | account | Implementado |
+| [UC-03](UC-03-consultar-cuentas-y-saldo.md) | Consultar cuentas y saldo | 1 | account | Implementado |
+| [UC-04](UC-04-consultar-extracto.md) | Consultar el extracto | 1 | account | Implementado |
 | [UC-05](UC-05-transferencia-interna.md) | Transferir a otra cuenta de NoviceBank | 2 | transfer, account | Especificado |
 | [UC-06](UC-06-consultar-transferencias.md) | Consultar transferencias | 2 | transfer | Especificado |
 | UC-07 | Transferir a otro banco | 4 | transfer, account, red externa | Pendiente |

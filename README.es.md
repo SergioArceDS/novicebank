@@ -36,8 +36,8 @@ Cada fase termina con una etiqueta Git (`phase-0`, `phase-1`, …) para que se p
 | Fase | Entrega | Estado |
 |---|---|---|
 | 0. Cimientos | Monorepo Maven, infraestructura en Docker Compose, CI y reglas de arquitectura | ✅ Terminada |
-| 1. Cuentas | Apertura de cuentas, depósitos de demostración, saldos y extractos, con JWT | ⏳ Siguiente |
-| 2. Transferencias internas | Kafka, outbox, inbox, idempotencia y control de concurrencia | Planificada |
+| 1. Cuentas | Apertura de cuentas, depósitos de demostración, saldos y extractos, con JWT | ✅ Terminada |
+| 2. Transferencias internas | Kafka, outbox, inbox, idempotencia y control de concurrencia | ⏳ Siguiente |
 | 3. Borde | Gateway, Eureka, balanceo de carga y circuit breakers | Planificada |
 | 4. Transferencias interbancarias | Saga, compensación y conciliación | Planificada |
 | 5. Operación | Notificaciones, límite de peticiones, dashboards y pruebas de carga | Planificada |
@@ -78,12 +78,22 @@ Para levantar también Kafka UI: `docker compose --profile tools up -d`.
 ./mvnw verify
 ```
 
-En PowerShell: `.\mvnw.cmd verify`.
+En PowerShell: `.\mvnw.cmd verify`. Las pruebas de integración arrancan PostgreSQL con Testcontainers, así que Docker debe estar en marcha.
+
+### 4. Arrancar account-service
+
+```bash
+./mvnw -pl account-service -am package -DskipTests
+java -jar account-service/target/account-service-0.1.0-SNAPSHOT.jar
+```
+
+Escucha en el puerto 8081, aplica sus migraciones de Flyway al arrancar y lee las credenciales de la base de datos del `.env`.
 
 ### Endpoints locales
 
 | Servicio | URL |
 |---|---|
+| account-service | http://localhost:8081 |
 | Consola de administración de Keycloak | http://localhost:8180 (usuario `admin`, contraseña en `.env`) |
 | Grafana | http://localhost:3000 |
 | Kafka UI (perfil `tools`) | http://localhost:8085 |
@@ -103,6 +113,24 @@ curl -s -X POST http://localhost:8180/realms/novicebank/protocol/openid-connect/
 ```
 
 El cliente `novicebank-cli` admite el flujo de contraseña solo para scripts locales. Los clientes reales usan `novicebank-web` con Authorization Code y PKCE.
+
+### Probar la API de cuentas
+
+Con el token en `TOKEN` y el identificador de una cuenta en `ACCOUNT`:
+
+```bash
+curl -s -X POST http://localhost:8081/api/v1/accounts \
+  -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" -d '{"currency":"USD"}'
+
+curl -s -X POST http://localhost:8081/api/v1/accounts/$ACCOUNT/demo-deposits \
+  -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" -d '{"amount":"500.00","currency":"USD"}'
+
+curl -s http://localhost:8081/api/v1/accounts/$ACCOUNT/entries -H "Authorization: Bearer $TOKEN"
+```
+
+Repetir un `POST` con la misma `Idempotency-Key` devuelve la respuesta original con `Idempotent-Replayed: true`. El contrato completo está en los [casos de uso](docs/casos-de-uso/README.md).
 
 ## Estructura del repositorio
 

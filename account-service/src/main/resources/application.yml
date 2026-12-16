@@ -1,9 +1,28 @@
 spring:
   application:
     name: account-service
+  config:
+    import: optional:file:.env[.properties],optional:file:../.env[.properties]
   threads:
     virtual:
       enabled: true
+  datasource:
+    url: ${ACCOUNT_DB_URL:jdbc:postgresql://localhost:5432/account_db}
+    username: ${ACCOUNT_DB_USERNAME:account_service}
+    password: ${ACCOUNT_DB_PASSWORD:}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  jackson:
+    default-property-inclusion: non_null
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8180/realms/novicebank}
+          jwk-set-uri: ${KEYCLOAK_JWK_SET_URI:http://localhost:8180/realms/novicebank/protocol/openid-connect/certs}
+          audiences: novicebank-api
 
 server:
   port: ${SERVER_PORT:8081}
@@ -24,3 +43,17 @@ management:
 info:
   service:
     name: account-service
+
+novicebank:
+  accounts:
+    supported-currencies: ${NOVICEBANK_SUPPORTED_CURRENCIES:USD,EUR}
+    max-per-customer: ${NOVICEBANK_MAX_ACCOUNTS_PER_CUSTOMER:5}
+  demo:
+    deposits:
+      enabled: ${NOVICEBANK_DEMO_DEPOSITS_ENABLED:true}
+      max-amount: ${NOVICEBANK_DEMO_DEPOSIT_MAX_AMOUNT:1000.00}
+      max-per-day: ${NOVICEBANK_DEMO_DEPOSITS_PER_DAY:3}
+  idempotency:
+    retention: 24h
+    in-progress-wait: 5s
+    purge-interval: 1h

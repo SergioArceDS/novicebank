@@ -15,3 +15,5 @@ Un ADR documenta una decisión importante: el contexto, lo que se eligió, las a
 | [0009](0009-monorepo-y-docker-compose.md) | Monorepo, Docker Compose y sin Config Server | Aceptado |
 | [0010](0010-idioma-y-uso-del-repositorio.md) | Idioma del proyecto y uso del repositorio | Aceptado |
 | [0011](0011-contrato-de-errores-y-paginacion.md) | Problem Details para errores y paginación por cursor | Aceptado |
+| [0012](0012-idempotencia-en-la-capa-de-aplicacion.md) | Idempotencia de las órdenes HTTP en la capa de aplicación | Aceptado |
+| [0013](0013-jpa-para-escrituras-y-sql-para-lecturas.md) | JPA para el modelo de escritura y SQL para las lecturas y PostgreSQL | Aceptado |

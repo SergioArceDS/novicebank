@@ -1,6 +1,6 @@
 # NoviceBank: diseño y arquitectura
 
-Estado: **v0.3**, 14 de diciembre de 2026. Las decisiones de base están confirmadas en la [sección 12](#12-decisiones-confirmadas).
+Estado: **v0.4**, 15 de diciembre de 2026. La fase 1 está implementada en account-service. Las decisiones de base están confirmadas en la [sección 12](#12-decisiones-confirmadas).
 
 | Documento | Contenido |
 |---|---|
@@ -233,6 +233,7 @@ Cada servicio tiene su propia base de datos PostgreSQL y su usuario. En local co
 - **Cuentas de sistema:** `CLEARING` recibe el dinero que sale a otros bancos. `FUNDING` es el origen de los depósitos de demostración, para que tampoco ellos creen dinero de la nada.
 - **Concurrencia:** se bloquean las filas de las cuentas con `SELECT ... FOR UPDATE`, siempre ordenadas por identificador para evitar interbloqueos. Una restricción `CHECK` impide un disponible negativo como última defensa.
 - **Cuentas de sistema sin saldo materializado:** su saldo se calcula sumando asientos. Si se actualizara su fila en cada operación, todas las transferencias interbancarias competirían por el mismo bloqueo.
+- **Acceso a datos:** JPA para escribir los agregados y SQL con `JdbcClient` para las lecturas y las sentencias propias de PostgreSQL. El esquema lo gestiona solo Flyway. Ver el [ADR 0013](adr/0013-jpa-para-escrituras-y-sql-para-lecturas.md).
 
 ### transfer-service
 
@@ -252,7 +253,7 @@ Hay tres lugares donde una orden puede repetirse y cada uno necesita su propia p
 | Kafka entrega dos veces | Tabla inbox, en la misma transacción que el cambio de negocio |
 | Repetimos la llamada a la red externa | `transferId` como referencia única en el tercero |
 
-La cabecera `Idempotency-Key` es obligatoria en todos los `POST` que ejecutan una orden (abrir cuenta, depósito y transferencia). Su contrato completo está en [`api/convenciones.md`](api/convenciones.md#cabecera-idempotency-key).
+La cabecera `Idempotency-Key` es obligatoria en todos los `POST` que ejecutan una orden (abrir cuenta, depósito y transferencia). Su contrato completo está en [`api/convenciones.md`](api/convenciones.md#cabecera-idempotency-key). La implementación, en una sola transacción con la operación, está en el [ADR 0012](adr/0012-idempotencia-en-la-capa-de-aplicacion.md).
 
 La garantía la da una restricción única en la base de datos. Consultar primero e insertar después dejaría una ventana en la que dos peticiones simultáneas pasan a la vez.
 

@@ -137,7 +137,7 @@ Escenario: CA-04.6 Cursor manipulado
 
 ## Tareas de implementación
 
-- [ ] Columnas `sequence` y `balance_after` en `ledger_entry`, con su índice único.
-- [ ] Codificación y decodificación del cursor, rechazando valores manipulados.
-- [ ] Consulta paginada con proyección de solo lectura.
-- [ ] Pruebas de integración para CA-04.1 a CA-04.6.
+- [x] Columnas `sequence` y `balance_after` en `ledger_entry`, con su índice único.
+- [x] Codificación y decodificación del cursor, rechazando valores manipulados.
+- [x] Consulta paginada con proyección de solo lectura.
+- [x] Pruebas de integración para CA-04.1 a CA-04.6.

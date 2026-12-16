@@ -121,16 +121,16 @@ Escenario: CA-01.7 Sin autenticación
 ## Notas técnicas
 
 - El límite de cuentas se serializa por cliente con un bloqueo de PostgreSQL en la transacción (`pg_advisory_xact_lock` sobre el propietario). Contar y después insertar sin bloqueo permitiría superar el límite.
-- La unicidad del número la garantiza una restricción `UNIQUE`. El reintento ante una colisión se hace fuera de la transacción fallida.
+- Antes de usar un número generado se comprueba que no existe, hasta 5 intentos. La restricción `UNIQUE` es la última defensa ante una colisión simultánea, que con 10¹¹ combinaciones es improbable.
 - `AccountNumber` es un value object del dominio que valida su formato y su dígito de control.
 
 ## Tareas de implementación
 
-- [ ] Value objects `AccountId`, `AccountNumber` (con Luhn), `Money` y `Currency`, con pruebas unitarias.
-- [ ] Agregado `Account` con la regla de estado inicial.
-- [ ] Migración Flyway de `account` e `idempotency_record`.
-- [ ] Puerto de entrada `OpenAccountUseCase` y su servicio de aplicación.
-- [ ] Adaptador JPA y generador de números de cuenta.
-- [ ] Componente de idempotencia HTTP, reutilizable en UC-02 y UC-05.
-- [ ] Controlador REST y manejo de errores con Problem Details.
-- [ ] Pruebas de integración con Testcontainers para CA-01.1 a CA-01.7.
+- [x] Value objects `AccountId`, `AccountNumber` (con Luhn) y `Money`, con pruebas unitarias. La moneda usa `java.util.Currency`, que ya valida los códigos ISO 4217.
+- [x] Agregado `Account` con la regla de estado inicial.
+- [x] Migración Flyway de `account` e `idempotency_record`.
+- [x] Puerto de entrada `OpenAccountUseCase` y su servicio de aplicación.
+- [x] Adaptador JPA y generador de números de cuenta.
+- [x] Mecanismo de idempotencia en la capa de aplicación, reutilizable en UC-02 y UC-05 ([ADR 0012](../adr/0012-idempotencia-en-la-capa-de-aplicacion.md)).
+- [x] Controlador REST y manejo de errores con Problem Details.
+- [x] Pruebas de integración con Testcontainers para CA-01.1 a CA-01.7.

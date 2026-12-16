@@ -1,0 +1,82 @@
+package com.novicebank.account.domain.account;
+
+import com.novicebank.account.domain.money.Money;
+import org.junit.jupiter.api.Test;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.Currency;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class AccountTest {
+
+    private static final Currency USD = Currency.getInstance("USD");
+    private static final Instant NOW = Instant.parse("2026-12-14T15:30:00Z");
+
+    @Test
+    void opensActiveWithZeroBalances() {
+        Account account = newAccount();
+
+        assertThat(account.status()).isEqualTo(AccountStatus.ACTIVE);
+        assertThat(account.balance()).isEqualTo(Money.zero(USD));
+        assertThat(account.availableBalance()).isEqualTo(Money.zero(USD));
+        assertThat(account.lastSequence()).isZero();
+    }
+
+    @Test
+    void creditsIncreaseTheBalanceAndTheSequence() {
+        Account account = newAccount();
+
+        AccountPosting first = account.credit(usd("100.00"));
+        AccountPosting second = account.credit(usd("50.50"));
+
+        assertThat(first).isEqualTo(new AccountPosting(1, usd("100.00")));
+        assertThat(second).isEqualTo(new AccountPosting(2, usd("150.50")));
+        assertThat(account.balance()).isEqualTo(usd("150.50"));
+    }
+
+    @Test
+    void rejectsNonPositiveCredits() {
+        Account account = newAccount();
+
+        assertThatIllegalArgumentException().isThrownBy(() -> account.credit(Money.zero(USD)));
+    }
+
+    @Test
+    void rejectsPostingsInAnotherCurrency() {
+        Account account = newAccount();
+
+        assertThatThrownBy(() -> account.ensureCanReceive("EUR"))
+                .isInstanceOf(CurrencyMismatchException.class)
+                .extracting("code").isEqualTo("CURRENCY_MISMATCH");
+    }
+
+    @Test
+    void rejectsPostingsWhenTheAccountIsNotActive() {
+        Account frozen = Account.restore(AccountId.newId(), new AccountNumber("482019375518"), new OwnerId("alice"),
+                USD, NOW, AccountStatus.FROZEN, Money.zero(USD), Money.zero(USD), 0);
+
+        assertThatThrownBy(() -> frozen.credit(usd("10.00")))
+                .isInstanceOf(AccountNotActiveException.class)
+                .extracting("code").isEqualTo("ACCOUNT_NOT_ACTIVE");
+    }
+
+    @Test
+    void availableBalanceExcludesHeldFunds() {
+        Account account = Account.restore(AccountId.newId(), new AccountNumber("482019375518"), new OwnerId("alice"),
+                USD, NOW, AccountStatus.ACTIVE, usd("100.00"), usd("30.00"), 3);
+
+        assertThat(account.availableBalance()).isEqualTo(usd("70.00"));
+    }
+
+    private static Account newAccount() {
+        return Account.open(AccountId.newId(), new AccountNumber("482019375518"), new OwnerId("alice"), USD, NOW);
+    }
+
+    private static Money usd(String amount) {
+        return new Money(new BigDecimal(amount), USD);
+    }
+}
