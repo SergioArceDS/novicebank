@@ -41,6 +41,12 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     private static final String VALIDATION_FAILED = "VALIDATION_FAILED";
     private static final String INVALID_FIELDS = "The request contains invalid fields.";
 
+    private final CurrentTrace currentTrace;
+
+    ApiExceptionHandler(CurrentTrace currentTrace) {
+        this.currentTrace = currentTrace;
+    }
+
     @ExceptionHandler(ResourceNotFoundException.class)
     ResponseEntity<ProblemDetail> handleNotFound(ResourceNotFoundException exception, HttpServletRequest request) {
         return respond(request, HttpStatus.NOT_FOUND, exception.code(), exception.getMessage());
@@ -71,6 +77,7 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(IdempotencyRequestInProgressException.class)
     ResponseEntity<ProblemDetail> handleRequestInProgress(IdempotencyRequestInProgressException exception,
                                                           HttpServletRequest request) {
+        log.warn("Rejected a request whose idempotency key is still held by another request");
         ProblemDetail problem = Problems.of(HttpStatus.CONFLICT, "IDEMPOTENCY_REQUEST_IN_PROGRESS",
                 exception.getMessage());
         return ResponseEntity.status(HttpStatus.CONFLICT)
@@ -164,6 +171,7 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
             if (problem.getInstance() == null && request instanceof ServletWebRequest servletRequest) {
                 problem.setInstance(URI.create(servletRequest.getRequest().getRequestURI()));
             }
+            Problems.withTraceId(problem, currentTrace.traceId());
         }
         return super.createResponseEntity(body, headers, status, request);
     }
@@ -177,17 +185,17 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
                 violations);
     }
 
-    private static ResponseEntity<ProblemDetail> respond(HttpServletRequest request, HttpStatus status, String code,
-                                                         String detail) {
+    private ResponseEntity<ProblemDetail> respond(HttpServletRequest request, HttpStatus status, String code,
+                                                  String detail) {
         return respond(request, Problems.of(status, code, detail));
     }
 
-    private static ResponseEntity<ProblemDetail> respond(HttpServletRequest request, ProblemDetail problem) {
+    private ResponseEntity<ProblemDetail> respond(HttpServletRequest request, ProblemDetail problem) {
         return ResponseEntity.status(problem.getStatus()).body(withInstance(request, problem));
     }
 
-    private static ProblemDetail withInstance(HttpServletRequest request, ProblemDetail problem) {
+    private ProblemDetail withInstance(HttpServletRequest request, ProblemDetail problem) {
         problem.setInstance(URI.create(request.getRequestURI()));
-        return problem;
+        return Problems.withTraceId(problem, currentTrace.traceId());
     }
 }

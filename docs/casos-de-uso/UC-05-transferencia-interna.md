@@ -5,7 +5,7 @@
 | **Actor** | Cliente |
 | **Fase** | 2 (la fase 3 añade balanceo y circuit breaker a la validación previa) |
 | **Servicios** | transfer-service (orquesta) y account-service (ejecuta) |
-| **Endpoints** | `POST /api/v1/transfers` en transfer-service y `GET /api/v1/transfer-eligibility` en account-service |
+| **Endpoints** | `POST /api/v1/transfers` en transfer-service y `POST /api/v1/transfer-eligibility-checks` en account-service |
 | **Mensajes** | `PostInternalTransfer`, `InternalTransferPosted`, `LedgerCommandRejected` |
 
 ## Objetivo
@@ -52,12 +52,14 @@ El cliente envía dinero desde una de sus cuentas a cualquier cuenta de NoviceBa
 | RF-05.8 | Cuando reciba `LedgerCommandRejected`, el sistema debe pasar la transferencia de `PENDING` a `REJECTED` y guardar el motivo. |
 | RF-05.9 | Si recibe un evento para una transferencia que ya está en estado final, el sistema debe ignorarlo sin error y registrarlo en el log. |
 | RF-05.10 | Mientras una transferencia siga en `PENDING` más de 5 minutos, el sistema debe registrar una alerta y contarla en la métrica `transfers.stuck`. |
+| RF-05.19 | El sistema debe devolver el número de la cuenta destino enmascarado (`********8559`) en todas sus respuestas, y nunca debe registrarlo completo en logs ni en trazas. |
 
 ### account-service
 
 | ID | Requisito (EARS) |
 |---|---|
-| RF-05.11 | Cuando se consulte `transfer-eligibility`, el sistema debe comprobar, sin modificar nada, que la cuenta de origen pertenece al cliente y está activa, que la de destino existe y está activa, que son distintas, que comparten moneda y que el saldo disponible cubre el importe. |
+| RF-05.11 | Cuando reciba una petición en `transfer-eligibility-checks`, el sistema debe comprobar, sin modificar nada, que la cuenta de origen pertenece al cliente y está activa, que la de destino existe y está activa, que son distintas, que comparten moneda y que el saldo disponible cubre el importe. |
+| RF-05.20 | Si la cuenta destino existe pero no está activa, el sistema debe responder `DESTINATION_ACCOUNT_NOT_FOUND`, igual que si no existiera, para no revelar el estado de una cuenta ajena. |
 | RF-05.12 | Cuando reciba `PostInternalTransfer`, el sistema debe repetir todas las comprobaciones de RF-05.11, usando el `initiatorId` del mensaje como propietario esperado de la cuenta de origen. |
 | RF-05.13 | Si las comprobaciones pasan, el sistema debe registrar en una sola transacción un débito `TRANSFER_OUT` en origen, un crédito `TRANSFER_IN` en destino, los nuevos saldos, el `messageId` en la inbox y `InternalTransferPosted` en el outbox. |
 | RF-05.14 | Si alguna comprobación falla, el sistema debe guardar en una sola transacción el `messageId` en la inbox y `LedgerCommandRejected` con el motivo en el outbox. |
@@ -73,8 +75,8 @@ Se devuelven como `code` en el `422` de la validación previa y como `reason` en
 | Motivo | Causa |
 |---|---|
 | `SOURCE_ACCOUNT_NOT_FOUND` | La cuenta de origen no existe o no es del cliente |
-| `DESTINATION_ACCOUNT_NOT_FOUND` | No existe una cuenta con ese número |
-| `ACCOUNT_NOT_ACTIVE` | Alguna de las dos cuentas no está activa |
+| `DESTINATION_ACCOUNT_NOT_FOUND` | No existe una cuenta activa con ese número. No se distingue entre inexistente, congelada o cerrada |
+| `ACCOUNT_NOT_ACTIVE` | La cuenta de origen no está activa |
 | `SAME_ACCOUNT` | Origen y destino son la misma cuenta |
 | `CURRENCY_MISMATCH` | Las cuentas no tienen la misma moneda, o la orden usa otra moneda |
 | `INSUFFICIENT_FUNDS` | El saldo disponible no cubre el importe |
@@ -108,7 +110,7 @@ Content-Type: application/json
   "type": "INTERNAL",
   "status": "PENDING",
   "sourceAccountId": "0d3e1c9a-8a8b-4b5e-9f3c-2a1b7c6d5e4f",
-  "destinationAccountNumber": "731904628559",
+  "destinationAccountNumber": "********8559",
   "amount": "150.00",
   "currency": "USD",
   "description": "Dinner",
@@ -119,8 +121,16 @@ Content-Type: application/json
 ### Validación previa (account-service)
 
 ```http
-GET /api/v1/transfer-eligibility?sourceAccountId=0d3e1c9a-8a8b-4b5e-9f3c-2a1b7c6d5e4f&destinationAccountNumber=731904628559&amount=150.00&currency=USD
+POST /api/v1/transfer-eligibility-checks
 Authorization: Bearer <token del cliente>
+Content-Type: application/json
+
+{
+  "sourceAccountId": "0d3e1c9a-8a8b-4b5e-9f3c-2a1b7c6d5e4f",
+  "destinationAccountNumber": "731904628559",
+  "amount": "150.00",
+  "currency": "USD"
+}
 ```
 
 ```http
@@ -137,7 +147,10 @@ Content-Type: application/json
 { "eligible": false, "reason": "INSUFFICIENT_FUNDS" }
 ```
 
-Es un `GET` porque no modifica nada y se puede reintentar sin riesgo. Una respuesta con `eligible: false` es un `200`: la consulta funcionó, y su resultado es "no". Por la misma razón, nunca revela el nombre ni el saldo del destinatario.
+- **Es un `POST` aunque no modifique nada.** Un `GET` obligaría a poner el número de cuenta en la URL, y las URLs acaban en los logs de acceso, en los proxies y en los atributos de las trazas. El recurso es una comprobación (`checks`) que no se guarda, y se puede reintentar sin riesgo porque no tiene efectos.
+- **No lleva `Idempotency-Key`**, porque no ejecuta ninguna orden.
+- Una respuesta con `eligible: false` es un `200`: la consulta funcionó, y su resultado es "no".
+- **Nunca revela el nombre, el saldo ni el estado del destinatario.** Solo informa de si la cuenta puede recibir.
 
 ## Errores de `POST /api/v1/transfers`
 
@@ -228,6 +241,16 @@ Escenario: CA-05.13 Mensaje que no se puede procesar
   Cuando account-service lo consume
   Entonces lo envía a ledger.commands.v1-dlt sin reintentarlo
   Y sigue procesando los mensajes siguientes
+
+Escenario: CA-05.14 Cuenta destino congelada
+  Dado que la cuenta de bob está FROZEN
+  Cuando alice transfiere a la cuenta de bob
+  Entonces recibe 422 con code DESTINATION_ACCOUNT_NOT_FOUND
+
+Escenario: CA-05.15 Número de destino enmascarado
+  Cuando alice crea una transferencia a "731904628559"
+  Entonces la respuesta 202 contiene destinationAccountNumber "********8559"
+  Y el número completo no aparece en los logs de ninguno de los dos servicios
 ```
 
 ## Requisitos no funcionales
@@ -243,24 +266,36 @@ Escenario: CA-05.13 Mensaje que no se puede procesar
 - El acuse del mensaje (commit del offset) se hace después de confirmar la transacción de la base de datos. Si el proceso cae entre ambos pasos, la entrega se repite y la inbox descarta el duplicado.
 - `transfer.events.v1` y su consumidor se incorporan en la fase 5, con `notification-service`.
 
+## Seguridad del número de cuenta
+
+Un número de cuenta no es una credencial como el de una tarjeta: el cliente lo comparte para recibir dinero. Aun así, es un dato financiero personal y se expone lo mínimo ([ADR 0015](../adr/0015-exposicion-minima-del-numero-de-cuenta.md)):
+
+- **Nunca en la URL.** Por eso la validación previa es un `POST`.
+- **Enmascarado en las respuestas** de transferencias, igual que la contraparte en el extracto.
+- **Completo solo donde es imprescindible:** en el cuerpo de la orden del cliente, en la validación previa y en el mensaje `PostInternalTransfer`, porque account-service lo necesita para encontrar la cuenta destino aunque la validación previa no haya respondido. Es tráfico interno: en producción se protege con TLS y ACL en Kafka (fase 6).
+- **Enumeración de cuentas.** La validación previa permite probar números y saber cuáles admiten transferencias. Se mitiga con el dígito de control (un número inventado casi nunca es válido), con no revelar nada más que "puede recibir" y con el límite de peticiones por usuario de la fase 5.
+
 ## Tareas de implementación
 
 ### transfer-service
 
-- [ ] Agregado `Transfer` con su máquina de estados y pruebas unitarias de las transiciones válidas e inválidas.
-- [ ] Migraciones Flyway de `transfer`, `idempotency_record`, `inbox_message` y `outbox_message`.
-- [ ] Caso de uso `CreateTransferUseCase`, con la validación previa detrás de un puerto de salida.
-- [ ] Publicador del outbox con `FOR UPDATE SKIP LOCKED` y propagación de la traza.
-- [ ] Consumidor de `ledger.events.v1` con inbox.
-- [ ] Vigilante de transferencias atascadas.
+- [x] Agregado `Transfer` con su máquina de estados y pruebas unitarias de las transiciones válidas e inválidas.
+- [x] Migraciones Flyway de `transfer`, `idempotency_record`, `inbox_message` y `outbox_message`.
+- [x] Caso de uso `CreateTransferUseCase`, con la validación previa detrás de un puerto de salida y fuera de la transacción.
+- [x] Publicador del outbox con `FOR UPDATE SKIP LOCKED` y propagación de la traza.
+- [x] Consumidor de `ledger.events.v1` con inbox y DLT.
+- [x] Vigilante de transferencias atascadas, con la métrica `transfers.stuck`.
 
 ### account-service
 
-- [ ] Endpoint `transfer-eligibility`.
-- [ ] Consumidor de `ledger.commands.v1` con inbox, `DefaultErrorHandler` y DLT.
-- [ ] Caso de uso `PostInternalTransferUseCase` con bloqueo ordenado.
-- [ ] Outbox y publicador de `ledger.events.v1`.
+- [x] Endpoint `POST /api/v1/transfer-eligibility-checks`, con las reglas en `InternalTransferPolicy` para reutilizarlas al ejecutar la orden.
+- [x] Consumidor de `ledger.commands.v1` con inbox, `DefaultErrorHandler` con reintentos exponenciales y DLT; los mensajes mal formados van a la DLT sin reintentos.
+- [x] Caso de uso `PostInternalTransferUseCase` con bloqueo ordenado por id (`SELECT … FOR UPDATE ORDER BY id`).
+- [x] Outbox y publicador de `ledger.events.v1` con `FOR UPDATE SKIP LOCKED`, que continúa la traza de la orden.
 
 ### Pruebas
 
-- [ ] Pruebas de integración y de punta a punta para CA-05.1 a CA-05.13.
+- [x] Pruebas de integración y de punta a punta para CA-05.1 a CA-05.15:
+  - **De punta a punta** (`e2e-tests`): CA-05.1 a CA-05.6 y CA-05.8 a CA-05.11, con la traza única y el escaneo de logs de CA-05.15.
+  - **De integración:** CA-05.7 y CA-05.13 en account-service (`LedgerCommandsIT`); CA-05.12 en ambos servicios (`TransferEligibilityIT`, `CreateTransferIT`); CA-05.14 en account-service (`TransferEligibilityIT`); CA-05.15 en transfer-service (`CreateTransferIT`).
+  - **Contratos:** los mensajes de ambos lados se validan contra `contracts/kafka/`.

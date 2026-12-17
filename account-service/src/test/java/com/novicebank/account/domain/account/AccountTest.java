@@ -72,6 +72,35 @@ class AccountTest {
         assertThat(account.availableBalance()).isEqualTo(usd("70.00"));
     }
 
+    @Test
+    void debitsDecreaseTheBalanceAndIncreaseTheSequence() {
+        Account account = newAccount();
+        account.credit(usd("100.00"));
+
+        AccountPosting posting = account.debit(usd("40.00"));
+
+        assertThat(posting).isEqualTo(new AccountPosting(2, usd("60.00")));
+        assertThat(account.balance()).isEqualTo(usd("60.00"));
+    }
+
+    @Test
+    void neverDebitsBeyondTheAvailableBalance() {
+        Account account = Account.restore(AccountId.newId(), new AccountNumber("482019375518"), new OwnerId("alice"),
+                USD, NOW, AccountStatus.ACTIVE, usd("100.00"), usd("30.00"), 3);
+
+        assertThatThrownBy(() -> account.debit(usd("70.01"))).isInstanceOf(IllegalStateException.class);
+        assertThat(account.balance()).isEqualTo(usd("100.00"));
+        assertThat(account.lastSequence()).isEqualTo(3);
+    }
+
+    @Test
+    void rejectsDebitsWhenTheAccountIsNotActive() {
+        Account frozen = Account.restore(AccountId.newId(), new AccountNumber("482019375518"), new OwnerId("alice"),
+                USD, NOW, AccountStatus.FROZEN, usd("100.00"), Money.zero(USD), 1);
+
+        assertThatThrownBy(() -> frozen.debit(usd("10.00"))).isInstanceOf(AccountNotActiveException.class);
+    }
+
     private static Account newAccount() {
         return Account.open(AccountId.newId(), new AccountNumber("482019375518"), new OwnerId("alice"), USD, NOW);
     }

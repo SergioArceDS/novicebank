@@ -2,6 +2,7 @@ package com.novicebank.account.api.support;
 
 import com.novicebank.account.infrastructure.config.security.KeycloakRealmRoleConverter;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.micrometer.tracing.test.autoconfigure.AutoConfigureTracing;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
@@ -28,8 +29,12 @@ import java.util.function.IntFunction;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 
-@SpringBootTest(properties = "novicebank.idempotency.in-progress-wait=2s")
+@SpringBootTest(properties = {
+        "novicebank.idempotency.in-progress-wait=2s",
+        "management.tracing.export.otlp.enabled=false"
+})
 @AutoConfigureMockMvc
+@AutoConfigureTracing
 @Import(TestInfrastructure.class)
 public abstract class ApiIntegrationTest {
 

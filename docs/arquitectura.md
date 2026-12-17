@@ -1,6 +1,6 @@
 # NoviceBank: diseño y arquitectura
 
-Estado: **v0.4**, 15 de diciembre de 2026. La fase 1 está implementada en account-service. Las decisiones de base están confirmadas en la [sección 12](#12-decisiones-confirmadas).
+Estado: **v0.5**, 16 de diciembre de 2026. Las fases 1 y 2 están implementadas: cuentas en account-service y transferencias internas entre account-service y transfer-service. Las decisiones de base están confirmadas en la [sección 12](#12-decisiones-confirmadas).
 
 | Documento | Contenido |
 |---|---|
@@ -104,7 +104,7 @@ Se elige `account-service` porque es el que más tráfico recibe y el que guarda
 
 > Las consultas van por HTTP. Las órdenes que mueven dinero van por Kafka.
 
-- **HTTP síncrono:** `transfer-service` hace una validación previa en `account-service` (`GET /api/v1/transfer-eligibility`). Comprueba que las cuentas existen, están activas y comparten moneda, que la de origen pertenece al usuario y que el saldo disponible alcanza. Sirve para responder errores de inmediato.
+- **HTTP síncrono:** `transfer-service` hace una validación previa en `account-service` (`POST /api/v1/transfer-eligibility-checks`, con los datos en el cuerpo para que el número de cuenta no aparezca en la URL). Comprueba que las cuentas existen, están activas y comparten moneda, que la de origen pertenece al usuario y que el saldo disponible alcanza. Sirve para responder errores de inmediato.
 - **Kafka:** si `account-service` está caído, la orden espera en el topic y se procesa al volver. No se pierde ni bloquea al cliente.
 
 La validación previa es una ayuda, no una garantía: los datos pueden cambiar un instante después. `account-service` **vuelve a validar todo** al ejecutar la orden, incluida la propiedad de la cuenta. Eso permite un fallback legítimo: con el circuito abierto, la transferencia se acepta como `PENDING` y la decisión queda en manos de la validación definitiva.
@@ -118,7 +118,7 @@ La validación previa es una ayuda, no una garantía: los datos pueden cambiar u
 | `transfer.events.v1` | transfer | notification | `TransferCompleted`, `TransferRejected` |
 
 - **Clave de partición:** `transferId`, para conservar el orden dentro de cada transferencia.
-- **Sobre común:** `eventId`, `type`, `schemaVersion`, `occurredAt`, `correlationId` y `payload`.
+- **Sobre común:** `messageId`, `type`, `schemaVersion`, `occurredAt` y `payload`. El contexto de traza viaja en la cabecera `traceparent`, que hace de identificador de correlación. El contrato completo está en [`api/mensajes.md`](api/mensajes.md).
 - **Formato:** JSON con JSON Schema versionado en el repositorio. Avro con Schema Registry queda como extensión.
 - **Errores:** reintentos acotados con backoff para fallos transitorios y un dead-letter topic (DLT) por cada topic consumido. Un rechazo de negocio, como saldo insuficiente, es un evento normal y nunca va al DLT.
 
@@ -239,6 +239,10 @@ Cada servicio tiene su propia base de datos PostgreSQL y su usuario. En local co
 
 `transfer`, `idempotency_record`, `inbox_message` y `outbox_message`.
 
+- **La transferencia guarda el destino enmascarado** (`destination_account_number_masked`), nunca el número completo ([ADR 0015](adr/0015-exposicion-minima-del-numero-de-cuenta.md)).
+- **Restricciones de estado en la base de datos:** `completed_at` existe si y solo si la transferencia está en un estado final, y `rejection_reason` si y solo si está `REJECTED`.
+- **La validación previa ocurre fuera de la transacción**, para no retener una conexión a la base de datos mientras se espera a account-service.
+
 ### Dinero
 
 Value object `Money` con `BigDecimal` y moneda ISO 4217, `NUMERIC(19,4)` en la base de datos y cadena de texto en JSON. Nunca `double`. Cada cuenta tiene una moneda y solo se transfiere entre cuentas de la misma.
@@ -282,7 +286,8 @@ Son valores iniciales, que se ajustarán con las pruebas de carga.
 - **Cada servicio es un resource server** y valida firma, emisor, audiencia y expiración. El gateway también valida, pero no es la única barrera.
 - **Autorización por propietario** dentro del servicio: pedir una cuenta ajena devuelve `404`, para no revelar que existe.
 - **Roles:** `CUSTOMER` opera sus cuentas y `OPERATOR` resuelve las transferencias en `MANUAL_REVIEW`.
-- **Validación previa:** `transfer-service` reenvía el token del usuario, así `account-service` aplica sus propias reglas. De la cuenta destino solo se informa si puede recibir.
+- **Validación previa:** `transfer-service` reenvía el token del usuario, así `account-service` aplica sus propias reglas. De la cuenta destino solo se informa si puede recibir: una cuenta congelada o cerrada se presenta igual que una inexistente.
+- **Número de cuenta con exposición mínima:** nunca en URLs ni completo en logs o trazas, y enmascarado en toda respuesta que no sea la de las cuentas del propio cliente ([ADR 0015](adr/0015-exposicion-minima-del-numero-de-cuenta.md)).
 - **Errores** con Problem Details (RFC 9457), sin trazas ni detalles internos.
 - Sin secretos en el repositorio. Las credenciales locales se generan a partir de un `.env.example`.
 
@@ -294,7 +299,7 @@ Monorepo Maven, con un módulo y una imagen Docker por servicio.
 novicebank/
 ├── compose.yaml               infraestructura local
 ├── docs/                      arquitectura, ADR y casos de uso
-├── contracts/                 JSON Schema de los mensajes (fase 2)
+├── contracts/                 JSON Schema de los mensajes
 ├── infrastructure/            configuración de PostgreSQL, Kafka y Keycloak, y scripts
 ├── architecture-rules/        reglas de ArchUnit compartidas
 ├── discovery-server/          (fase 3)
@@ -303,7 +308,7 @@ novicebank/
 ├── transfer-service/
 ├── notification-service/      (fase 5)
 ├── clearing-network-simulator/ (fase 4)
-└── e2e-tests/                 (fase 2)
+└── e2e-tests/                 pruebas de punta a punta con los jars empaquetados
 ```
 
 Cada módulo se crea en la fase en la que empieza a usarse.
@@ -353,12 +358,13 @@ com.novicebank.transfer
 
 - **Dominio:** unitarias, sin Spring. Son la mayoría.
 - **Adaptadores:** PostgreSQL y Kafka reales con Testcontainers; la red externa con WireMock.
-- **Extremo a extremo:** pocas, sobre los flujos de la sección 5.
+- **Contratos:** cada servicio valida contra los JSON Schema de `contracts/` los mensajes que publica y los que recibe en sus pruebas ([ADR 0017](adr/0017-contratos-de-mensajes-y-pruebas-de-punta-a-punta.md)).
+- **Extremo a extremo:** pocas, sobre los flujos de la sección 5. El módulo `e2e-tests` ejecuta los jars empaquetados contra PostgreSQL, Kafka y Keycloak en Testcontainers, y puede detener un servicio o pausar Kafka para provocar fallos.
 - **Las que demuestran el diseño:**
-  - 1.000 transferencias concurrentes cruzadas terminan con suma cero y ningún saldo negativo.
-  - 50 peticiones simultáneas con la misma clave crean una sola transferencia.
-  - Con `account-service` detenido, una transferencia aceptada se completa cuando vuelve.
-  - Si la red procesa el pago y pierde la respuesta, la conciliación lo completa sin duplicarlo.
+  - 1.000 transferencias concurrentes cruzadas terminan con suma cero y ningún saldo negativo (fase 2, `e2e-tests`).
+  - 50 peticiones simultáneas con la misma clave crean una sola transferencia (fase 2, `e2e-tests`).
+  - Con `account-service` detenido, una transferencia aceptada se completa cuando vuelve (fase 2, `e2e-tests`).
+  - Si la red procesa el pago y pierde la respuesta, la conciliación lo completa sin duplicarlo (fase 4).
 
 ### Fases
 

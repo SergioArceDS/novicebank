@@ -13,6 +13,7 @@ import org.springframework.stereotype.Repository;
 import java.util.Currency;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 @Repository
 class JpaAccountRepository implements AccountRepository, SystemAccountRepository {
@@ -69,6 +70,24 @@ class JpaAccountRepository implements AccountRepository, SystemAccountRepository
     @Override
     public Optional<Account> findByIdAndOwner(AccountId id, OwnerId owner) {
         return repository.findByIdAndOwnerId(id.value(), owner.value()).map(AccountEntity::toDomain);
+    }
+
+    @Override
+    public Optional<Account> findByNumber(AccountNumber number) {
+        return repository.findByNumber(number.value()).map(AccountEntity::toDomain);
+    }
+
+    @Override
+    public Optional<AccountId> findIdByNumber(AccountNumber number) {
+        return repository.findIdByNumber(number.value()).map(AccountId::new);
+    }
+
+    @Override
+    public List<Account> lockInIdOrder(Set<AccountId> ids) {
+        return repository.findAllByIdInAndKindOrderByIdForUpdate(ids.stream().map(AccountId::value).toList(),
+                        AccountKind.CUSTOMER).stream()
+                .map(AccountEntity::toDomain)
+                .toList();
     }
 
     @Override

@@ -1,11 +1,13 @@
 package com.novicebank.account.infrastructure.config.security;
 
+import com.novicebank.account.infrastructure.in.web.error.CurrentTrace;
 import com.novicebank.account.infrastructure.in.web.error.Problems;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.ProblemDetail;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.oauth2.server.resource.web.BearerTokenAuthenticationEntryPoint;
@@ -23,9 +25,11 @@ class ProblemDetailsSecurityHandler implements AuthenticationEntryPoint, AccessD
     private final AuthenticationEntryPoint bearerEntryPoint = new BearerTokenAuthenticationEntryPoint();
     private final AccessDeniedHandler bearerAccessDeniedHandler = new BearerTokenAccessDeniedHandler();
     private final JsonMapper jsonMapper;
+    private final CurrentTrace currentTrace;
 
-    ProblemDetailsSecurityHandler(JsonMapper jsonMapper) {
+    ProblemDetailsSecurityHandler(JsonMapper jsonMapper, CurrentTrace currentTrace) {
         this.jsonMapper = jsonMapper;
+        this.currentTrace = currentTrace;
     }
 
     @Override
@@ -48,7 +52,7 @@ class ProblemDetailsSecurityHandler implements AuthenticationEntryPoint, AccessD
                        String detail) throws IOException {
         response.setStatus(status.value());
         response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
-        jsonMapper.writeValue(response.getOutputStream(),
-                Problems.asMap(Problems.of(status, code, detail), request.getRequestURI()));
+        ProblemDetail problem = Problems.withTraceId(Problems.of(status, code, detail), currentTrace.traceId());
+        jsonMapper.writeValue(response.getOutputStream(), Problems.asMap(problem, request.getRequestURI()));
     }
 }

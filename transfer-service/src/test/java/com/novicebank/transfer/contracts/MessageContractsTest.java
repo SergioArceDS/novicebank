@@ -1,0 +1,127 @@
+package com.novicebank.transfer.contracts;
+
+import com.novicebank.transfer.api.support.MessageContracts;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class MessageContractsTest {
+
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+
+    @Test
+    void acceptsTheDocumentedMessages() {
+        assertThat(MessageContracts.violations(postInternalTransfer().toString())).isEmpty();
+        assertThat(MessageContracts.violations(internalTransferPosted().toString())).isEmpty();
+        assertThat(MessageContracts.violations(ledgerCommandRejected().toString())).isEmpty();
+    }
+
+    @Test
+    void acceptsUnknownOptionalFieldsBecauseConsumersIgnoreThem() {
+        ObjectNode message = postInternalTransfer();
+        payload(message).put("channel", "MOBILE");
+
+        assertThat(MessageContracts.violations(message.toString())).isEmpty();
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "destinationAccountNumber, ********8559",
+            "destinationAccountNumber, 73190462855",
+            "amount, 150.5",
+            "amount, 0.00",
+            "amount, -1.00",
+            "currency, usd",
+            "transferId, not-a-uuid",
+            "initiatorId, ''"
+    })
+    void rejectsAnInvalidPostInternalTransferPayload(String field, String value) {
+        ObjectNode message = postInternalTransfer();
+        payload(message).put(field, value);
+
+        assertThat(MessageContracts.violations(message.toString())).isNotEmpty();
+    }
+
+    @Test
+    void rejectsAMissingRequiredField() {
+        ObjectNode message = internalTransferPosted();
+        payload(message).remove("postedAt");
+
+        assertThat(MessageContracts.violations(message.toString())).isNotEmpty();
+    }
+
+    @Test
+    void rejectsAnUnknownSchemaVersionAndALongDescription() {
+        ObjectNode newerVersion = postInternalTransfer().put("schemaVersion", 2);
+        ObjectNode longDescription = postInternalTransfer();
+        payload(longDescription).put("description", "x".repeat(141));
+
+        assertThat(MessageContracts.violations(newerVersion.toString())).isNotEmpty();
+        assertThat(MessageContracts.violations(longDescription.toString())).isNotEmpty();
+    }
+
+    @Test
+    void rejectsAReasonThatIsNotAnUppercaseCode() {
+        ObjectNode message = ledgerCommandRejected();
+        payload(message).put("reason", "insufficient funds");
+
+        assertThat(MessageContracts.violations(message.toString())).isNotEmpty();
+    }
+
+    @Test
+    void rejectsAnEnvelopeWithoutMessageId() {
+        ObjectNode message = ledgerCommandRejected();
+        message.remove("messageId");
+
+        assertThat(MessageContracts.violations(message.toString())).isNotEmpty();
+    }
+
+    private static ObjectNode postInternalTransfer() {
+        return envelope("PostInternalTransfer", JSON.createObjectNode()
+                .put("transferId", "7e6d5c4b-3a29-4180-9f7e-6d5c4b3a2910")
+                .put("initiatorId", "f1e2d3c4-b5a6-4978-8a9b-0c1d2e3f4a5b")
+                .put("sourceAccountId", "0d3e1c9a-8a8b-4b5e-9f3c-2a1b7c6d5e4f")
+                .put("destinationAccountNumber", "731904628559")
+                .put("amount", "150.00")
+                .put("currency", "USD")
+                .put("description", "Dinner"));
+    }
+
+    private static ObjectNode internalTransferPosted() {
+        return envelope("InternalTransferPosted", JSON.createObjectNode()
+                .put("transferId", "7e6d5c4b-3a29-4180-9f7e-6d5c4b3a2910")
+                .put("ledgerTransactionId", "9b7a6c5d-4e3f-4a2b-8c1d-0e9f8a7b6c5d")
+                .put("sourceAccountId", "0d3e1c9a-8a8b-4b5e-9f3c-2a1b7c6d5e4f")
+                .put("sourceOwnerId", "f1e2d3c4-b5a6-4978-8a9b-0c1d2e3f4a5b")
+                .put("destinationAccountId", "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e")
+                .put("destinationOwnerId", "a9b8c7d6-e5f4-4321-8fed-cba987654321")
+                .put("amount", "150.00")
+                .put("currency", "USD")
+                .put("postedAt", "2026-12-14T16:02:11.034Z"));
+    }
+
+    private static ObjectNode ledgerCommandRejected() {
+        return envelope("LedgerCommandRejected", JSON.createObjectNode()
+                .put("transferId", "7e6d5c4b-3a29-4180-9f7e-6d5c4b3a2910")
+                .put("commandType", "PostInternalTransfer")
+                .put("reason", "INSUFFICIENT_FUNDS"));
+    }
+
+    private static ObjectNode envelope(String type, ObjectNode payload) {
+        ObjectNode envelope = JSON.createObjectNode()
+                .put("messageId", "5f4e3d2c-1b0a-4987-8654-3210fedcba98")
+                .put("type", type)
+                .put("schemaVersion", 1)
+                .put("occurredAt", "2026-12-14T16:02:10.512Z");
+        envelope.set("payload", payload);
+        return envelope;
+    }
+
+    private static ObjectNode payload(ObjectNode message) {
+        return (ObjectNode) message.get("payload");
+    }
+}

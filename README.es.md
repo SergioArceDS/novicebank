@@ -37,8 +37,8 @@ Cada fase termina con una etiqueta Git (`phase-0`, `phase-1`, …) para que se p
 |---|---|---|
 | 0. Cimientos | Monorepo Maven, infraestructura en Docker Compose, CI y reglas de arquitectura | ✅ Terminada |
 | 1. Cuentas | Apertura de cuentas, depósitos de demostración, saldos y extractos, con JWT | ✅ Terminada |
-| 2. Transferencias internas | Kafka, outbox, inbox, idempotencia y control de concurrencia | ⏳ Siguiente |
-| 3. Borde | Gateway, Eureka, balanceo de carga y circuit breakers | Planificada |
+| 2. Transferencias internas | Kafka, outbox, inbox, idempotencia, control de concurrencia y trazas distribuidas | ✅ Terminada |
+| 3. Borde | Gateway, Eureka, balanceo de carga y circuit breakers | ⏳ Siguiente |
 | 4. Transferencias interbancarias | Saga, compensación y conciliación | Planificada |
 | 5. Operación | Notificaciones, límite de peticiones, dashboards y pruebas de carga | Planificada |
 | 6. Despliegue | Kubernetes y después AWS | Planificada |
@@ -78,22 +78,24 @@ Para levantar también Kafka UI: `docker compose --profile tools up -d`.
 ./mvnw verify
 ```
 
-En PowerShell: `.\mvnw.cmd verify`. Las pruebas de integración arrancan PostgreSQL con Testcontainers, así que Docker debe estar en marcha.
+En PowerShell: `.\mvnw.cmd verify`. Las pruebas de integración arrancan PostgreSQL y Kafka con Testcontainers. Las de punta a punta, en `e2e-tests`, arrancan además Keycloak y los dos servicios empaquetados. Docker debe estar en marcha.
 
-### 4. Arrancar account-service
+### 4. Arrancar los servicios
 
 ```bash
-./mvnw -pl account-service -am package -DskipTests
+./mvnw package -DskipTests
 java -jar account-service/target/account-service-0.1.0-SNAPSHOT.jar
+java -jar transfer-service/target/transfer-service-0.1.0-SNAPSHOT.jar
 ```
 
-Escucha en el puerto 8081, aplica sus migraciones de Flyway al arrancar y lee las credenciales de la base de datos del `.env`.
+Arranca cada servicio en su propia terminal. account-service escucha en el puerto 8081 y transfer-service en el 8082. Cada uno aplica sus migraciones de Flyway al arrancar y lee las credenciales de su base de datos del `.env`.
 
 ### Endpoints locales
 
 | Servicio | URL |
 |---|---|
 | account-service | http://localhost:8081 |
+| transfer-service | http://localhost:8082 |
 | Consola de administración de Keycloak | http://localhost:8180 (usuario `admin`, contraseña en `.env`) |
 | Grafana | http://localhost:3000 |
 | Kafka UI (perfil `tools`) | http://localhost:8085 |
@@ -132,15 +134,33 @@ curl -s http://localhost:8081/api/v1/accounts/$ACCOUNT/entries -H "Authorization
 
 Repetir un `POST` con la misma `Idempotency-Key` devuelve la respuesta original con `Idempotent-Replayed: true`. El contrato completo está en los [casos de uso](docs/casos-de-uso/README.md).
 
+### Probar una transferencia
+
+Con fondos en `ACCOUNT` y el número de una cuenta de `bob` en `DESTINATION`:
+
+```bash
+curl -s -i -X POST http://localhost:8082/api/v1/transfers \
+  -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d "{\"sourceAccountId\":\"$ACCOUNT\",\"destinationAccountNumber\":\"$DESTINATION\",\"amount\":\"150.00\",\"currency\":\"USD\"}"
+
+curl -s http://localhost:8082/api/v1/transfers/$TRANSFER -H "Authorization: Bearer $TOKEN"
+curl -s "http://localhost:8082/api/v1/transfers?status=COMPLETED" -H "Authorization: Bearer $TOKEN"
+```
+
+El `POST` responde `202 Accepted` con la transferencia `PENDING` y una cabecera `Location`. account-service la registra en el libro mayor a través de Kafka, y poco después la transferencia está `COMPLETED`, o `REJECTED` con su motivo. Mientras está `PENDING`, la consulta responde con `Retry-After: 1`. En Grafana (Explore, Tempo) todo el flujo aparece como una sola traza que recorre los dos servicios.
+
 ## Estructura del repositorio
 
 ```text
 novicebank/
 ├── docs/                  arquitectura, ADR, convenciones de la API y casos de uso
+├── contracts/             JSON Schema de los mensajes de Kafka
 ├── infrastructure/        configuración de PostgreSQL, Kafka y Keycloak, y scripts
 ├── architecture-rules/    reglas de ArchUnit compartidas por los servicios hexagonales
 ├── account-service/
 ├── transfer-service/
+├── e2e-tests/             pruebas de punta a punta contra los servicios empaquetados
 └── compose.yaml
 ```
 

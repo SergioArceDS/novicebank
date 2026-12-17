@@ -1,6 +1,6 @@
 # Contratos de mensajes (Kafka)
 
-Los mensajes forman parte de la API pública de cada servicio, igual que sus endpoints. En la fase 2 se publicará un JSON Schema por mensaje en `contracts/`, y las pruebas de cada servicio comprobarán que lo que produce y lo que consume lo cumple.
+Los mensajes forman parte de la API pública de cada servicio, igual que sus endpoints. Cada mensaje tiene su JSON Schema en [`contracts/kafka/`](../../contracts/README.md), y las pruebas de cada servicio comprueban que lo que produce y lo que consume lo cumple ([ADR 0017](../adr/0017-contratos-de-mensajes-y-pruebas-de-punta-a-punta.md)).
 
 ## Topics
 
@@ -63,6 +63,8 @@ Topic `ledger.commands.v1`. Orden de transfer-service para registrar una transfe
 ```
 
 `initiatorId` es el `sub` del cliente que creó la orden. account-service lo usa para comprobar que la cuenta de origen le pertenece.
+
+`destinationAccountNumber` viaja completo porque account-service lo necesita para encontrar la cuenta destino, aunque la validación previa no haya respondido. Es el único mensaje que lo lleva. Los consumidores no deben registrarlo en logs ni en atributos de traza.
 
 ### `InternalTransferPosted`
 

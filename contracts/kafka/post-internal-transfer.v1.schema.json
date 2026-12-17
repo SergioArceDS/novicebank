@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PostInternalTransfer v1",
+  "description": "Topic ledger.commands.v1, key transferId. Order from transfer-service to post an internal transfer in the ledger.",
+  "allOf": [{ "$ref": "envelope.schema.json" }],
+  "properties": {
+    "type": { "const": "PostInternalTransfer" },
+    "schemaVersion": { "const": 1 },
+    "payload": {
+      "type": "object",
+      "required": ["transferId", "initiatorId", "sourceAccountId", "destinationAccountNumber", "amount", "currency"],
+      "properties": {
+        "transferId": { "$ref": "envelope.schema.json#/$defs/uuid" },
+        "initiatorId": { "$ref": "envelope.schema.json#/$defs/customerId" },
+        "sourceAccountId": { "$ref": "envelope.schema.json#/$defs/uuid" },
+        "destinationAccountNumber": {
+          "type": "string",
+          "pattern": "^[0-9]{12}$",
+          "description": "Full number. This is the only message that carries it: never log it or add it to trace attributes."
+        },
+        "amount": { "$ref": "envelope.schema.json#/$defs/amount" },
+        "currency": { "$ref": "envelope.schema.json#/$defs/currency" },
+        "description": { "type": "string", "maxLength": 140 }
+      }
+    }
+  }
+}

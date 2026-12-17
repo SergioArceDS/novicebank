@@ -10,6 +10,8 @@ import com.novicebank.account.domain.account.Account;
 import com.novicebank.account.domain.account.AccountId;
 import com.novicebank.account.domain.account.AccountNumber;
 import com.novicebank.account.domain.account.AccountOpeningPolicy;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -21,6 +23,8 @@ import java.util.random.RandomGenerator;
 class OpenAccountService implements OpenAccountUseCase {
 
     static final int ACCOUNT_NUMBER_ATTEMPTS = 5;
+
+    private static final Logger log = LoggerFactory.getLogger(OpenAccountService.class);
 
     private final AccountRepository accounts;
     private final AccountOpeningPolicy policy;
@@ -47,6 +51,7 @@ class OpenAccountService implements OpenAccountUseCase {
             Account account = Account.open(AccountId.newId(), uniqueAccountNumber(), command.owner(), currency,
                     clock.instant());
             accounts.add(account);
+            AfterCommit.run(() -> log.info("Account {} opened", account.id().value()));
             return AccountView.from(account);
         });
     }

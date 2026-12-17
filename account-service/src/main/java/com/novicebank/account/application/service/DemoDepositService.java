@@ -15,6 +15,8 @@ import com.novicebank.account.domain.ledger.EntryType;
 import com.novicebank.account.domain.ledger.LedgerEntry;
 import com.novicebank.account.domain.ledger.LedgerTransaction;
 import com.novicebank.account.domain.money.Money;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,6 +26,8 @@ import java.time.temporal.ChronoUnit;
 
 @Service
 class DemoDepositService implements MakeDemoDepositUseCase {
+
+    private static final Logger log = LoggerFactory.getLogger(DemoDepositService.class);
 
     private final AccountRepository accounts;
     private final SystemAccountRepository systemAccounts;
@@ -63,6 +67,8 @@ class DemoDepositService implements MakeDemoDepositUseCase {
 
             accounts.update(account);
             ledger.add(transaction);
+            AfterCommit.run(() -> log.info("Demo deposit {} posted to account {}", transaction.id().value(),
+                    account.id().value()));
             return toView(transaction, account);
         });
     }

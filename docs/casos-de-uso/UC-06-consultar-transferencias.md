@@ -24,6 +24,7 @@ Quien recibe una transferencia no la ve aquí, sino como movimiento `TRANSFER_IN
 | RF-06.5 | Cuando un cliente consulte su historial, el sistema debe devolver solo las transferencias que él inició, de la más reciente a la más antigua, paginadas por cursor. |
 | RF-06.6 | Donde se indique `status`, el sistema debe devolver solo las transferencias en ese estado. |
 | RF-06.7 | Si `status` no es un estado válido, el sistema debe responder `VALIDATION_FAILED`. |
+| RF-06.8 | El sistema debe devolver el número de la cuenta destino enmascarado, como en la respuesta de creación (RF-05.19). |
 
 ## API
 
@@ -41,7 +42,7 @@ Content-Type: application/json
   "type": "INTERNAL",
   "status": "REJECTED",
   "sourceAccountId": "0d3e1c9a-8a8b-4b5e-9f3c-2a1b7c6d5e4f",
-  "destinationAccountNumber": "731904628559",
+  "destinationAccountNumber": "********8559",
   "amount": "150.00",
   "currency": "USD",
   "description": "Dinner",
@@ -76,6 +77,7 @@ Escenario: CA-06.1 Consulta de una transferencia completada
   Dado que alice inició una transferencia que terminó COMPLETED
   Cuando la consulta
   Entonces recibe 200 con status COMPLETED y completedAt
+  Y destinationAccountNumber muestra solo los 4 últimos dígitos
 
 Escenario: CA-06.2 Consulta de una transferencia rechazada
   Dado que alice inició una transferencia que terminó REJECTED por INSUFFICIENT_FUNDS
@@ -111,6 +113,6 @@ Escenario: CA-06.6 El destinatario no ve la orden
 
 ## Tareas de implementación
 
-- [ ] Consultas de solo lectura para el detalle y el historial.
-- [ ] Cabecera `Retry-After` en las transferencias pendientes.
-- [ ] Pruebas de integración para CA-06.1 a CA-06.6.
+- [x] Consultas de solo lectura para el detalle y el historial, con el filtro por propietario en SQL y paginación por `(created_at, id)`.
+- [x] Cabecera `Retry-After` en las transferencias pendientes.
+- [x] Pruebas de integración para CA-06.1 a CA-06.6. La parte de CA-06.6 sobre el extracto de bob (`TRANSFER_IN`) se cubre en account-service y en la prueba de punta a punta de la fase.

@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "LedgerCommandRejected v1",
+  "description": "Topic ledger.events.v1, key transferId. The command did not pass the validations of account-service.",
+  "allOf": [{ "$ref": "envelope.schema.json" }],
+  "properties": {
+    "type": { "const": "LedgerCommandRejected" },
+    "schemaVersion": { "const": 1 },
+    "payload": {
+      "type": "object",
+      "required": ["transferId", "commandType", "reason"],
+      "properties": {
+        "transferId": { "$ref": "envelope.schema.json#/$defs/uuid" },
+        "commandType": { "enum": ["PostInternalTransfer"] },
+        "reason": { "$ref": "envelope.schema.json#/$defs/reason" }
+      }
+    }
+  }
+}

@@ -6,6 +6,8 @@ import com.novicebank.account.application.port.in.IdempotentResult;
 import com.novicebank.account.application.port.out.IdempotencyClaim;
 import com.novicebank.account.application.port.out.IdempotencyStore;
 import com.novicebank.account.application.port.out.StoredIdempotentResult;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,6 +21,8 @@ import java.util.function.Supplier;
 
 @Component
 class IdempotencyGuard {
+
+    private static final Logger log = LoggerFactory.getLogger(IdempotencyGuard.class);
 
     private final IdempotencyStore store;
     private final Clock clock;
@@ -42,6 +46,7 @@ class IdempotencyGuard {
         if (!stored.requestHash().equals(claim.requestHash())) {
             throw new IdempotencyKeyReusedException();
         }
+        log.debug("Replayed the stored result of a previous {} request", operation);
         return IdempotentResult.replayed(stored.result());
     }
 

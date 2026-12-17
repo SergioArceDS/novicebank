@@ -47,7 +47,11 @@ Todos los puertos se publican solo en `127.0.0.1`, para que no sean accesibles d
   - Monedas admitidas: `USD` y `EUR`, configurables.
   - Como máximo dos decimales, según ISO 4217 para esas monedas.
   - El importe debe ser mayor que cero.
-- **Número de cuenta:** 12 dígitos, el último es un dígito de control calculado con el algoritmo de Luhn. Se generan aleatoriamente y son únicos. En los extractos, el de la contraparte se muestra enmascarado: `********1234`.
+- **Número de cuenta:** 12 dígitos, el último es un dígito de control calculado con el algoritmo de Luhn. Se generan aleatoriamente y son únicos.
+  - Completo, solo en las cuentas del propio cliente (`/accounts`), porque lo necesita para recibir dinero.
+  - Enmascarado (`********1234`) en el resto de respuestas: la contraparte en el extracto y el destino en las transferencias.
+  - Nunca en la URL ni completo en los logs o en las trazas. Ver el [ADR 0015](../adr/0015-exposicion-minima-del-numero-de-cuenta.md).
+- **Datos sensibles fuera de la URL.** Las URLs se registran en logs de acceso, proxies y trazas. Una consulta que necesite un dato sensible usa `POST` con el dato en el cuerpo, aunque no modifique nada.
 
 ## Cabecera `Idempotency-Key`
 

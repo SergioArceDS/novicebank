@@ -7,6 +7,7 @@ import com.novicebank.account.domain.account.OwnerId;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 public interface AccountRepository {
 
@@ -23,6 +24,12 @@ public interface AccountRepository {
     Optional<Account> findByIdAndOwnerForUpdate(AccountId id, OwnerId owner);
 
     Optional<Account> findByIdAndOwner(AccountId id, OwnerId owner);
+
+    Optional<Account> findByNumber(AccountNumber number);
+
+    Optional<AccountId> findIdByNumber(AccountNumber number);
+
+    List<Account> lockInIdOrder(Set<AccountId> ids);
 
     List<Account> findByOwner(OwnerId owner);
 }

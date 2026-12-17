@@ -10,6 +10,24 @@ spring:
     url: ${ACCOUNT_DB_URL:jdbc:postgresql://localhost:5432/account_db}
     username: ${ACCOUNT_DB_USERNAME:account_service}
     password: ${ACCOUNT_DB_PASSWORD:}
+    hikari:
+      data-source-properties:
+        logServerErrorDetail: false
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      group-id: account-service
+      auto-offset-reset: earliest
+    producer:
+      acks: all
+      properties:
+        enable.idempotence: true
+    listener:
+      ack-mode: record
+      concurrency: 3
+      observation-enabled: true
+    template:
+      observation-enabled: true
   jpa:
     open-in-view: false
     hibernate:
@@ -39,6 +57,18 @@ management:
   info:
     env:
       enabled: true
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING_PROBABILITY:1.0}
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTLP_TRACES_ENDPOINT:http://localhost:4318/v1/traces}
+  otlp:
+    metrics:
+      export:
+        url: ${OTLP_METRICS_ENDPOINT:http://localhost:4318/v1/metrics}
 
 info:
   service:
@@ -57,3 +87,15 @@ novicebank:
     retention: 24h
     in-progress-wait: 5s
     purge-interval: 1h
+  messaging:
+    ledger-commands-topic: ledger.commands.v1
+    ledger-events-topic: ledger.events.v1
+    dead-letter-suffix: -dlt
+    outbox-poll-interval: 250ms
+    outbox-batch-size: 100
+    outbox-retention: 24h
+    inbox-retention: 14d
+    purge-interval: 1h
+    retry-initial-interval: 500ms
+    retry-max-interval: 5s
+    max-retries: 4

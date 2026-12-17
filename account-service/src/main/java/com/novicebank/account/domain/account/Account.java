@@ -63,6 +63,21 @@ public final class Account {
         return new AccountPosting(lastSequence, balance);
     }
 
+    public AccountPosting debit(Money amount) {
+        if (!amount.isPositive()) {
+            throw new IllegalArgumentException("A debit must be positive");
+        }
+        if (status != AccountStatus.ACTIVE) {
+            throw new AccountNotActiveException(status);
+        }
+        if (amount.isGreaterThan(availableBalance())) {
+            throw new IllegalStateException("A debit cannot exceed the available balance");
+        }
+        balance = balance.minus(amount);
+        lastSequence++;
+        return new AccountPosting(lastSequence, balance);
+    }
+
     public Money availableBalance() {
         return balance.minus(heldBalance);
     }

@@ -1,5 +1,6 @@
 package com.novicebank.account.infrastructure.in.web.error;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
@@ -15,6 +16,7 @@ public final class Problems {
     static final String TYPE_PREFIX = "urn:novicebank:problem:";
     static final String CODE = "code";
     static final String ERRORS = "errors";
+    static final String TRACE_ID = "traceId";
 
     private Problems() {
     }
@@ -22,6 +24,13 @@ public final class Problems {
     public static ProblemDetail of(HttpStatusCode status, String code, String detail) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
         applyCode(problem, code);
+        return problem;
+    }
+
+    public static ProblemDetail withTraceId(ProblemDetail problem, @Nullable String traceId) {
+        if (traceId != null) {
+            problem.setProperty(TRACE_ID, traceId);
+        }
         return problem;
     }
 

@@ -37,8 +37,8 @@ Each phase ends with a Git tag (`phase-0`, `phase-1`, …) so you can follow how
 |---|---|---|
 | 0. Foundations | Maven monorepo, Docker Compose infrastructure, CI, architecture rules | ✅ Done |
 | 1. Accounts | Open accounts, demo deposits, balances and statements, secured with JWT | ✅ Done |
-| 2. Internal transfers | Kafka, outbox, inbox, idempotency and concurrency control | ⏳ Next |
-| 3. Edge | Gateway, Eureka, load balancing and circuit breakers | Planned |
+| 2. Internal transfers | Kafka, outbox, inbox, idempotency, concurrency control and distributed tracing | ✅ Done |
+| 3. Edge | Gateway, Eureka, load balancing and circuit breakers | ⏳ Next |
 | 4. Interbank transfers | Saga, compensation and reconciliation | Planned |
 | 5. Operations | Notifications, rate limiting, dashboards and load tests | Planned |
 | 6. Deployment | Kubernetes, then AWS | Planned |
@@ -78,22 +78,24 @@ To also start Kafka UI: `docker compose --profile tools up -d`.
 ./mvnw verify
 ```
 
-On Windows PowerShell: `.\mvnw.cmd verify`. Integration tests start PostgreSQL with Testcontainers, so Docker must be running.
+On Windows PowerShell: `.\mvnw.cmd verify`. Integration tests start PostgreSQL and Kafka with Testcontainers, and the end-to-end tests in `e2e-tests` also start Keycloak and run both packaged services, so Docker must be running.
 
-### 4. Run account-service
+### 4. Run the services
 
 ```bash
-./mvnw -pl account-service -am package -DskipTests
+./mvnw package -DskipTests
 java -jar account-service/target/account-service-0.1.0-SNAPSHOT.jar
+java -jar transfer-service/target/transfer-service-0.1.0-SNAPSHOT.jar
 ```
 
-It listens on port 8081, applies its Flyway migrations on startup and reads the database credentials from `.env`.
+Run each service in its own terminal. account-service listens on port 8081 and transfer-service on 8082. Each one applies its Flyway migrations on startup and reads its database credentials from `.env`.
 
 ### Local endpoints
 
 | Service | URL |
 |---|---|
 | account-service | http://localhost:8081 |
+| transfer-service | http://localhost:8082 |
 | Keycloak admin console | http://localhost:8180 (user `admin`, password from `.env`) |
 | Grafana | http://localhost:3000 |
 | Kafka UI (`tools` profile) | http://localhost:8085 |
@@ -132,15 +134,33 @@ curl -s http://localhost:8081/api/v1/accounts/$ACCOUNT/entries -H "Authorization
 
 Repeating a `POST` with the same `Idempotency-Key` returns the original response with `Idempotent-Replayed: true`. The full contract is in the [use cases](docs/casos-de-uso/README.md).
 
+### Try a transfer
+
+With `ACCOUNT` funded and the number of an account of `bob` in `DESTINATION`:
+
+```bash
+curl -s -i -X POST http://localhost:8082/api/v1/transfers \
+  -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d "{\"sourceAccountId\":\"$ACCOUNT\",\"destinationAccountNumber\":\"$DESTINATION\",\"amount\":\"150.00\",\"currency\":\"USD\"}"
+
+curl -s http://localhost:8082/api/v1/transfers/$TRANSFER -H "Authorization: Bearer $TOKEN"
+curl -s "http://localhost:8082/api/v1/transfers?status=COMPLETED" -H "Authorization: Bearer $TOKEN"
+```
+
+The `POST` answers `202 Accepted` with the transfer `PENDING` and a `Location` header. account-service posts it in the ledger through Kafka, and a moment later the transfer is `COMPLETED` or `REJECTED` with its reason. While it is `PENDING`, the query answers with `Retry-After: 1`. In Grafana (Explore, Tempo) the whole flow appears as a single trace across both services.
+
 ## Repository layout
 
 ```text
 novicebank/
 ├── docs/                  architecture, ADRs, API conventions and use cases (Spanish)
+├── contracts/             JSON Schema of the Kafka messages
 ├── infrastructure/        PostgreSQL, Kafka and Keycloak setup, scripts
 ├── architecture-rules/    shared ArchUnit rules for the hexagonal services
 ├── account-service/
 ├── transfer-service/
+├── e2e-tests/             end-to-end tests against the packaged services
 └── compose.yaml
 ```
 

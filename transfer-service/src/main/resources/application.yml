@@ -1,9 +1,46 @@
 spring:
   application:
     name: transfer-service
+  config:
+    import: optional:file:.env[.properties],optional:file:../.env[.properties]
   threads:
     virtual:
       enabled: true
+  datasource:
+    url: ${TRANSFER_DB_URL:jdbc:postgresql://localhost:5432/transfer_db}
+    username: ${TRANSFER_DB_USERNAME:transfer_service}
+    password: ${TRANSFER_DB_PASSWORD:}
+    hikari:
+      data-source-properties:
+        logServerErrorDetail: false
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      group-id: transfer-service
+      auto-offset-reset: earliest
+    producer:
+      acks: all
+      properties:
+        enable.idempotence: true
+    listener:
+      ack-mode: record
+      concurrency: 3
+      observation-enabled: true
+    template:
+      observation-enabled: true
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  jackson:
+    default-property-inclusion: non_null
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8180/realms/novicebank}
+          jwk-set-uri: ${KEYCLOAK_JWK_SET_URI:http://localhost:8180/realms/novicebank/protocol/openid-connect/certs}
+          audiences: novicebank-api
 
 server:
   port: ${SERVER_PORT:8082}
@@ -20,7 +57,45 @@ management:
   info:
     env:
       enabled: true
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING_PROBABILITY:1.0}
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTLP_TRACES_ENDPOINT:http://localhost:4318/v1/traces}
+  otlp:
+    metrics:
+      export:
+        url: ${OTLP_METRICS_ENDPOINT:http://localhost:4318/v1/metrics}
 
 info:
   service:
     name: transfer-service
+
+novicebank:
+  transfers:
+    max-amount: ${NOVICEBANK_TRANSFER_MAX_AMOUNT:10000.00}
+    stuck-after: 5m
+    stuck-check-interval: 1m
+  account-service:
+    base-url: ${ACCOUNT_SERVICE_URL:http://localhost:8081}
+    connect-timeout: 500ms
+    read-timeout: 1s
+  idempotency:
+    retention: 24h
+    in-progress-wait: 5s
+    purge-interval: 1h
+  messaging:
+    ledger-commands-topic: ledger.commands.v1
+    ledger-events-topic: ledger.events.v1
+    dead-letter-suffix: -dlt
+    outbox-poll-interval: 250ms
+    outbox-batch-size: 100
+    outbox-retention: 24h
+    inbox-retention: 14d
+    purge-interval: 1h
+    retry-initial-interval: 500ms
+    retry-max-interval: 5s
+    max-retries: 4

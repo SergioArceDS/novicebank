@@ -2,6 +2,7 @@ package com.novicebank.account.infrastructure.config;
 
 import com.novicebank.account.domain.account.AccountOpeningPolicy;
 import com.novicebank.account.domain.ledger.DemoDepositPolicy;
+import com.novicebank.account.domain.transfer.InternalTransferPolicy;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -14,7 +15,8 @@ import java.util.random.RandomGenerator;
 
 @Configuration(proxyBeanMethods = false)
 @EnableScheduling
-@EnableConfigurationProperties({AccountsProperties.class, DemoDepositProperties.class, IdempotencyProperties.class})
+@EnableConfigurationProperties({AccountsProperties.class, DemoDepositProperties.class, IdempotencyProperties.class,
+        MessagingProperties.class})
 class ApplicationConfig {
 
     @Bean
@@ -35,5 +37,10 @@ class ApplicationConfig {
     @Bean
     DemoDepositPolicy demoDepositPolicy(DemoDepositProperties properties) {
         return new DemoDepositPolicy(properties.maxAmount(), properties.maxPerDay());
+    }
+
+    @Bean
+    InternalTransferPolicy internalTransferPolicy() {
+        return new InternalTransferPolicy();
     }
 }

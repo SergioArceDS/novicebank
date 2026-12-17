@@ -23,6 +23,6 @@ class AccountApplicationIT extends ApiIntegrationTest {
                 .query(Integer.class)
                 .single();
 
-        assertThat(applied).isEqualTo(3);
+        assertThat(applied).isEqualTo(4);
     }
 }

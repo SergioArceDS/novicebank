@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Message envelope",
+  "description": "Structure shared by every NoviceBank Kafka message. Each message schema narrows type, schemaVersion and payload.",
+  "type": "object",
+  "required": ["messageId", "type", "schemaVersion", "occurredAt", "payload"],
+  "properties": {
+    "messageId": { "$ref": "#/$defs/uuid", "description": "Unique message id, used by the consumer inbox to discard duplicates." },
+    "type": { "type": "string", "pattern": "^[A-Z][A-Za-z]{2,59}$" },
+    "schemaVersion": { "type": "integer", "minimum": 1 },
+    "occurredAt": { "$ref": "#/$defs/instant" },
+    "payload": { "type": "object" }
+  },
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "instant": {
+      "type": "string",
+      "description": "UTC instant in ISO 8601.",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$"
+    },
+    "amount": {
+      "type": "string",
+      "description": "Positive decimal amount with exactly two decimals, sent as text to avoid floating point.",
+      "pattern": "^(?!0\\.00$)(0|[1-9][0-9]{0,16})\\.[0-9]{2}$"
+    },
+    "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
+    "customerId": { "type": "string", "minLength": 1, "maxLength": 255 },
+    "reason": { "type": "string", "pattern": "^[A-Z][A-Z_]{0,59}$" }
+  }
+}

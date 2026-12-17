@@ -17,3 +17,7 @@ Un ADR documenta una decisión importante: el contexto, lo que se eligió, las a
 | [0011](0011-contrato-de-errores-y-paginacion.md) | Problem Details para errores y paginación por cursor | Aceptado |
 | [0012](0012-idempotencia-en-la-capa-de-aplicacion.md) | Idempotencia de las órdenes HTTP en la capa de aplicación | Aceptado |
 | [0013](0013-jpa-para-escrituras-y-sql-para-lecturas.md) | JPA para el modelo de escritura y SQL para las lecturas y PostgreSQL | Aceptado |
+| [0014](0014-politica-de-logs-y-trazas.md) | Política de logs y trazas distribuidas | Aceptado |
+| [0015](0015-exposicion-minima-del-numero-de-cuenta.md) | Exposición mínima del número de cuenta | Aceptado |
+| [0016](0016-mecanismos-de-mensajeria-duplicados-por-servicio.md) | Idempotencia, outbox e inbox implementados en cada servicio | Aceptado |
+| [0017](0017-contratos-de-mensajes-y-pruebas-de-punta-a-punta.md) | Contratos de mensajes con JSON Schema y pruebas de punta a punta con los jars empaquetados | Aceptado |

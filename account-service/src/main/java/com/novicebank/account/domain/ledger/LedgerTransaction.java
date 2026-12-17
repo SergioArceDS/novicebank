@@ -43,4 +43,10 @@ public record LedgerTransaction(
                                          List<LedgerEntry> entries) {
         return new LedgerTransaction(LedgerTransactionId.newId(), type, description, null, postedAt, entries);
     }
+
+    public static LedgerTransaction postForTransfer(TransactionType type, UUID transferId, String description,
+                                                    Instant postedAt, List<LedgerEntry> entries) {
+        Objects.requireNonNull(transferId, "transferId");
+        return new LedgerTransaction(LedgerTransactionId.newId(), type, description, transferId, postedAt, entries);
+    }
 }
