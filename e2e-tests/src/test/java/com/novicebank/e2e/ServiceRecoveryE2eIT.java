@@ -1,5 +1,6 @@
 package com.novicebank.e2e;
 
+import com.novicebank.e2e.support.CircuitBreakers;
 import com.novicebank.e2e.support.Customer;
 import com.novicebank.e2e.support.E2eTest;
 import com.novicebank.e2e.support.ServiceLogs;
@@ -18,11 +19,13 @@ import static org.awaitility.Awaitility.await;
 
 class ServiceRecoveryE2eIT extends E2eTest {
 
+    private static final Duration CIRCUIT_OPENING_TIMEOUT = Duration.ofSeconds(15);
+
     @AfterEach
     void restoreServices() {
         environment.resumeKafka();
-        environment.accountService().start();
-        environment.transferService().start();
+        environment.startAccountServices();
+        environment.startTransferService();
     }
 
     @Test
@@ -31,7 +34,7 @@ class ServiceRecoveryE2eIT extends E2eTest {
         UUID bobs = bob.openAccountWith("50.00");
         UUID destination = bob.openAccount();
         String destinationNumber = bob.numberOf(destination);
-        environment.accountService().crash();
+        environment.crashAccountServices();
 
         UUID first = accept(alice.transfer(source, destinationNumber, "150.00", UUID.randomUUID()));
         UUID second = accept(alice.transfer(source, destinationNumber, "150.00", UUID.randomUUID()));
@@ -42,8 +45,12 @@ class ServiceRecoveryE2eIT extends E2eTest {
         assertThat(pending.headers().firstValue("Retry-After")).contains("1");
         assertThat(ServiceLogs.lines(environment.transferService()))
                 .anyMatch(line -> line.contains("The eligibility check was not available"));
+        await().atMost(CIRCUIT_OPENING_TIMEOUT).until(() -> {
+            accept(alice.transfer(UUID.randomUUID(), destinationNumber, "1.00", UUID.randomUUID()));
+            return environment.transferCircuitBreakers().state(CircuitBreakers.ACCOUNT_SERVICE).equals("OPEN");
+        });
 
-        environment.accountService().start();
+        environment.startAccountServices();
 
         List<JsonNode> spending = List.of(awaitFinal(alice, first), awaitFinal(alice, second));
         assertThat(spending).extracting(transfer -> transfer.get("status").asString())
@@ -70,7 +77,7 @@ class ServiceRecoveryE2eIT extends E2eTest {
         UUID id = accept(alice.transfer(source, destinationNumber, "25.00", UUID.randomUUID()));
         environment.transferService().crash();
         environment.resumeKafka();
-        environment.transferService().start();
+        environment.startTransferService();
 
         assertThat(awaitFinal(alice, id).get("status").asString()).isEqualTo("COMPLETED");
         assertThat(alice.balanceOf(source)).isEqualTo("75.00");

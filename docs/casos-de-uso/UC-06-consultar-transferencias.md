@@ -61,7 +61,7 @@ Responde `{ "items": [...], "nextCursor": "..." }` según las convenciones de pa
 
 ### Consulta del estado mientras está pendiente
 
-Mientras la transferencia esté `PENDING`, la respuesta incluye `Retry-After: 1`, para indicar al cliente cuándo volver a consultar. Las notificaciones de la fase 5 complementan esta consulta.
+Mientras la transferencia esté `PENDING`, la respuesta incluye `Retry-After: 1`, para indicar al cliente cuándo volver a consultar. Los avisos por correo de la fase 5 (UC-10) complementan esta consulta.
 
 ## Errores
 

@@ -25,6 +25,13 @@ public final class ServiceLogs {
         }
     }
 
+    public static Optional<String> traceIdOf(List<ServiceProcess> services, String message) {
+        return services.stream()
+                .map(service -> traceIdOf(service, message))
+                .flatMap(Optional::stream)
+                .findFirst();
+    }
+
     public static Optional<String> traceIdOf(ServiceProcess service, String message) {
         return lines(service).stream()
                 .filter(line -> line.contains(message))

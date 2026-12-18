@@ -3,7 +3,11 @@ package com.novicebank.e2e.support;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -25,13 +29,17 @@ public abstract class E2eTest {
 
     @AfterAll
     static void rnf04_keepsAccountNumbersAndTokensOutOfTheLogs() {
-        for (ServiceProcess service : new ServiceProcess[]{environment.accountService(), environment.transferService()}) {
-            String log = ServiceLogs.content(service.log());
+        List<Path> logs = environment.services().stream()
+                .flatMap(service -> Stream.of(service.log(), service.accessLog()))
+                .filter(Files::exists)
+                .toList();
+        for (Path logFile : logs) {
+            String log = ServiceLogs.content(logFile);
             assertThat(Customer.issuedAccountNumbers())
-                    .as("full account numbers in the %s log", service.log().getFileName())
+                    .as("full account numbers in the %s log", logFile.getFileName())
                     .noneMatch(log::contains);
             assertThat(Customer.issuedTokens())
-                    .as("access tokens in the %s log", service.log().getFileName())
+                    .as("access tokens in the %s log", logFile.getFileName())
                     .noneMatch(log::contains);
         }
     }

@@ -14,12 +14,15 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.cloud.client.discovery.simple.InstanceProperties;
+import org.springframework.cloud.client.discovery.simple.SimpleDiscoveryProperties;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 import tools.jackson.databind.JsonNode;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -27,8 +30,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 @ExtendWith(OutputCaptureExtension.class)
 class CreateTransferIT extends ApiIntegrationTest {
 
+    private static final String ACCOUNT_SERVICE = "account-service";
+
     @Autowired
     private MeterRegistry meterRegistry;
+
+    @Autowired
+    private SimpleDiscoveryProperties discovery;
 
     @Test
     void ca05_1_acceptsAnEligibleTransferAsPendingWithItsLocation() {
@@ -184,8 +192,9 @@ class CreateTransferIT extends ApiIntegrationTest {
         MvcTestResult result = createTransfer(alice, transferBody(UUID.randomUUID(), DESTINATION, "10.00", null),
                 UUID.randomUUID());
 
-        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofMillis(2000));
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofMillis(3000));
         assertThat(result).hasStatus(202).bodyJson().extractingPath("$.status").isEqualTo("PENDING");
+        assertThat(accountService.requests()).hasSize(2);
         assertThat(unavailableChecks()).isEqualTo(before + 1);
         assertThat(output.getOut()).contains("The eligibility check was not available");
     }
@@ -196,12 +205,31 @@ class CreateTransferIT extends ApiIntegrationTest {
         accountService.respondWithStatus(503);
         assertThat(createTransfer(newCustomer(), transferBody(UUID.randomUUID(), DESTINATION, "10.00", null),
                 UUID.randomUUID())).hasStatus(202);
+        assertThat(accountService.requests()).hasSize(2);
 
         accountService.dropConnections();
         assertThat(createTransfer(newCustomer(), transferBody(UUID.randomUUID(), DESTINATION, "10.00", null),
                 UUID.randomUUID())).hasStatus(202);
+        assertThat(accountService.requests()).hasSize(4);
 
         assertThat(unavailableChecks()).isEqualTo(before + 2);
+    }
+
+    @Test
+    void rf05_6_acceptsTheTransferWhenNoInstanceOfAccountServiceIsRegistered(CapturedOutput output) {
+        double before = unavailableChecks();
+        List<InstanceProperties> registered = discovery.getInstances().remove(ACCOUNT_SERVICE);
+        try {
+            MvcTestResult result = createTransfer(newCustomer(),
+                    transferBody(UUID.randomUUID(), DESTINATION, "10.00", null), UUID.randomUUID());
+
+            assertThat(result).hasStatus(202).bodyJson().extractingPath("$.status").isEqualTo("PENDING");
+        } finally {
+            discovery.getInstances().put(ACCOUNT_SERVICE, registered);
+        }
+        assertThat(unavailableChecks()).isEqualTo(before + 1);
+        assertThat(accountService.requests()).isEmpty();
+        assertThat(output.getOut()).contains("no registered instance of account-service");
     }
 
     @Test

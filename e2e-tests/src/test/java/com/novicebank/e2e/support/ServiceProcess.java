@@ -48,6 +48,14 @@ public final class ServiceProcess {
         return workDirectory.resolve(name + ".log");
     }
 
+    public Path accessLog() {
+        return workDirectory.resolve(name + "-access.log");
+    }
+
+    public String name() {
+        return name;
+    }
+
     public boolean isRunning() {
         return process != null && process.isAlive();
     }

@@ -84,7 +84,7 @@ Topic `ledger.events.v1`. La transferencia se registró en el libro mayor.
 }
 ```
 
-Los identificadores de los propietarios permiten que `notification-service` avise a ambos clientes en la fase 5, sin consultar a otros servicios.
+Los identificadores de los propietarios permiten que `notification-service` avise por correo a ambos clientes en la fase 5. Los eventos llevan el `sub` de cada cliente, nunca su dirección de correo.
 
 ### `LedgerCommandRejected`
 
@@ -98,7 +98,105 @@ Topic `ledger.events.v1`. La orden no superó las validaciones de account-servic
 }
 ```
 
-`reason` toma uno de los motivos de rechazo de [UC-05](../casos-de-uso/UC-05-transferencia-interna.md#motivos-de-rechazo). En la fase 4 se añadirán motivos para las órdenes de reserva, captura y liberación.
+`reason` toma uno de los motivos de rechazo de [UC-05](../casos-de-uso/UC-05-transferencia-interna.md#motivos-de-rechazo). En la fase 4, `commandType` puede ser también `ReserveFunds`.
+
+## Mensajes de la fase 4
+
+Especificados en [UC-07](../casos-de-uso/UC-07-transferencia-interbancaria.md). Sus JSON Schema se añadirán con la implementación.
+
+### `ReserveFunds`
+
+Topic `ledger.commands.v1`. Orden para retener fondos en la cuenta de origen de una transferencia interbancaria.
+
+```json
+{
+  "transferId": "1f2e3d4c-5b6a-4798-8a7b-6c5d4e3f2a1b",
+  "initiatorId": "f1e2d3c4-b5a6-4978-8a9b-0c1d2e3f4a5b",
+  "sourceAccountId": "0d3e1c9a-8a8b-4b5e-9f3c-2a1b7c6d5e4f",
+  "amount": "250.00",
+  "currency": "USD"
+}
+```
+
+### `FundsReserved`
+
+Topic `ledger.events.v1`. La reserva está activa y el saldo disponible ya la descuenta.
+
+```json
+{
+  "transferId": "1f2e3d4c-5b6a-4798-8a7b-6c5d4e3f2a1b",
+  "holdId": "3a2b1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d",
+  "sourceAccountId": "0d3e1c9a-8a8b-4b5e-9f3c-2a1b7c6d5e4f",
+  "amount": "250.00",
+  "currency": "USD",
+  "reservedAt": "2026-12-20T10:15:00.412Z"
+}
+```
+
+### `CaptureFunds`
+
+Topic `ledger.commands.v1`. La red aceptó el pago: convertir la reserva en un asiento contra la cuenta `CLEARING`.
+
+```json
+{
+  "transferId": "1f2e3d4c-5b6a-4798-8a7b-6c5d4e3f2a1b",
+  "description": "Rent",
+  "counterpartyBankCode": "ACMEBK01",
+  "counterpartyAccountNumberMasked": "****1937"
+}
+```
+
+El destino viaja enmascarado porque account-service solo lo necesita para el extracto.
+
+### `FundsCaptured`
+
+Topic `ledger.events.v1`. El dinero salió de la cuenta del cliente.
+
+```json
+{
+  "transferId": "1f2e3d4c-5b6a-4798-8a7b-6c5d4e3f2a1b",
+  "ledgerTransactionId": "8c7b6a59-4d3e-4f2a-9b1c-0d9e8f7a6b5c",
+  "sourceAccountId": "0d3e1c9a-8a8b-4b5e-9f3c-2a1b7c6d5e4f",
+  "amount": "250.00",
+  "currency": "USD",
+  "postedAt": "2026-12-20T10:15:01.230Z"
+}
+```
+
+### `ReleaseFunds` y `FundsReleased`
+
+`ReleaseFunds` (topic `ledger.commands.v1`) es la compensación: anula la reserva sin registrar asientos. `FundsReleased` (topic `ledger.events.v1`) confirma que el saldo disponible se recuperó. Ambos llevan solo `transferId`; el evento añade `releasedAt`.
+
+### Motivos de `LedgerCommandRejected`
+
+`ReserveFunds` se rechaza con los motivos de la cuenta de origen de UC-05. `CaptureFunds` y `ReleaseFunds` no se rechazan nunca por reglas de negocio: una reserva activa garantiza los fondos. Una incoherencia, como capturar una reserva liberada, va al DLT con una alerta (RF-07.24).
+
+## Mensajes de la fase 5
+
+Especificados en [UC-10](../casos-de-uso/UC-10-avisos-por-correo.md). Los publica transfer-service en `transfer.events.v1`.
+
+### `TransferCompleted`
+
+```json
+{
+  "transferId": "7e6d5c4b-3a29-4180-9f7e-6d5c4b3a2910",
+  "type": "INTERNAL",
+  "initiatorId": "f1e2d3c4-b5a6-4978-8a9b-0c1d2e3f4a5b",
+  "sourceAccountId": "0d3e1c9a-8a8b-4b5e-9f3c-2a1b7c6d5e4f",
+  "destinationAccountNumberMasked": "********8559",
+  "destinationOwnerId": "a9b8c7d6-e5f4-4321-8fed-cba987654321",
+  "destinationAccountId": "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
+  "amount": "150.00",
+  "currency": "USD",
+  "completedAt": "2026-12-14T16:02:11.034Z"
+}
+```
+
+`destinationOwnerId` y `destinationAccountId` solo aparecen en las internas. Las interbancarias llevan `destinationBankCode`.
+
+### `TransferRejected` y `TransferUnderReview`
+
+Los mismos campos de identificación que `TransferCompleted`, sin los del destinatario interno. `TransferRejected` añade `reason` y `rejectedAt`; `TransferUnderReview`, `manualReviewSince`.
 
 ## Garantías de entrega
 

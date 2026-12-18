@@ -3,6 +3,10 @@ spring:
     name: transfer-service
   config:
     import: optional:file:.env[.properties],optional:file:../.env[.properties]
+  cloud:
+    loadbalancer:
+      cache:
+        enabled: false
   threads:
     virtual:
       enabled: true
@@ -18,6 +22,8 @@ spring:
     consumer:
       group-id: transfer-service
       auto-offset-reset: earliest
+      properties:
+        session.timeout.ms: 15000
     producer:
       acks: all
       properties:
@@ -45,11 +51,49 @@ spring:
 server:
   port: ${SERVER_PORT:8082}
 
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
+    registry-fetch-interval-seconds: 5
+    healthcheck:
+      enabled: true
+    instance-info-replication-interval-seconds: 5
+  instance:
+    hostname: ${EUREKA_INSTANCE_HOSTNAME:localhost}
+    instance-id: ${eureka.instance.hostname}:${spring.application.name}:${server.port}
+    initial-status: STARTING
+    lease-renewal-interval-in-seconds: 5
+    lease-expiration-duration-in-seconds: 15
+
+resilience4j:
+  circuitbreaker:
+    circuit-breaker-aspect-order: 1
+    instances:
+      accountService:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 10
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 10s
+        automatic-transition-from-open-to-half-open-enabled: true
+        permitted-number-of-calls-in-half-open-state: 2
+  retry:
+    retry-aspect-order: 2
+    instances:
+      accountService:
+        max-attempts: 2
+        wait-duration: 100ms
+        enable-exponential-backoff: true
+        exponential-backoff-multiplier: 2
+        enable-randomized-wait: true
+        randomized-wait-factor: 0.5
+
 management:
   endpoints:
     web:
       exposure:
-        include: health, info
+        include: health, info, circuitbreakers
   endpoint:
     health:
       probes:
@@ -70,6 +114,10 @@ management:
       export:
         url: ${OTLP_METRICS_ENDPOINT:http://localhost:4318/v1/metrics}
 
+logging:
+  level:
+    org.springframework.cloud.loadbalancer.core.ServiceInstanceListSupplierBuilder: ERROR
+
 info:
   service:
     name: transfer-service
@@ -80,7 +128,7 @@ novicebank:
     stuck-after: 5m
     stuck-check-interval: 1m
   account-service:
-    base-url: ${ACCOUNT_SERVICE_URL:http://localhost:8081}
+    base-url: http://account-service
     connect-timeout: 500ms
     read-timeout: 1s
   idempotency:

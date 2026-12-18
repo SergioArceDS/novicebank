@@ -13,6 +13,8 @@ import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public final class AccountServiceStub {
 
@@ -80,6 +82,38 @@ public final class AccountServiceStub {
 
     public void dropConnections() {
         behaviour = HttpExchange::close;
+    }
+
+    public void failNextRequestWith(int status) {
+        onlyForTheNextRequest(exchange -> respond(exchange, status, "{\"code\":\"INTERNAL_ERROR\"}"));
+    }
+
+    public void dropNextConnection() {
+        onlyForTheNextRequest(HttpExchange::close);
+    }
+
+    public void failEveryOtherRequestWith(int status) {
+        Behaviour otherwise = behaviour;
+        AtomicInteger received = new AtomicInteger();
+        behaviour = exchange -> {
+            if (received.getAndIncrement() % 2 == 0) {
+                respond(exchange, status, "{\"code\":\"INTERNAL_ERROR\"}");
+            } else {
+                otherwise.handle(exchange);
+            }
+        };
+    }
+
+    private void onlyForTheNextRequest(Behaviour once) {
+        Behaviour afterwards = behaviour;
+        AtomicBoolean used = new AtomicBoolean();
+        behaviour = exchange -> {
+            if (used.compareAndSet(false, true)) {
+                once.handle(exchange);
+            } else {
+                afterwards.handle(exchange);
+            }
+        };
     }
 
     private void dispatch(HttpExchange exchange) throws IOException {

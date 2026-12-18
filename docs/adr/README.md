@@ -21,3 +21,8 @@ Un ADR documenta una decisión importante: el contexto, lo que se eligió, las a
 | [0015](0015-exposicion-minima-del-numero-de-cuenta.md) | Exposición mínima del número de cuenta | Aceptado |
 | [0016](0016-mecanismos-de-mensajeria-duplicados-por-servicio.md) | Idempotencia, outbox e inbox implementados en cada servicio | Aceptado |
 | [0017](0017-contratos-de-mensajes-y-pruebas-de-punta-a-punta.md) | Contratos de mensajes con JSON Schema y pruebas de punta a punta con los jars empaquetados | Aceptado |
+| [0018](0018-descubrimiento-con-eureka-y-balanceo-en-el-cliente.md) | Descubrimiento con Eureka y balanceo en el cliente | Aceptado |
+| [0019](0019-responsabilidades-del-gateway-en-el-borde.md) | Responsabilidades del gateway en el borde | Aceptado |
+| [0020](0020-reintento-en-el-gateway-solo-ante-conexion-rechazada.md) | Reintento en el gateway solo para GET con conexión rechazada | Aceptado |
+| [0021](0021-deteccion-de-consumidores-kafka-caidos.md) | Detección de consumidores de Kafka caídos en 15 s | Aceptado |
+| [0022](0022-avisos-por-correo-con-mailpit.md) | Avisos por correo con Mailpit y direcciones desde Keycloak | Aceptado |

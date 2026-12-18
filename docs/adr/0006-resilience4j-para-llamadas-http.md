@@ -25,5 +25,6 @@ Spring Framework 7 incluye `@Retryable` y `@ConcurrencyLimit` de forma nativa, p
 ## Consecuencias
 
 - Hay un solo responsable de reintentar en cada llamada. El gateway no reintenta peticiones `POST`.
-- El orden de composición es el de Resilience4j: el reintento envuelve al circuit breaker, y este al bulkhead. Un circuito abierto no se reintenta.
+- El circuit breaker envuelve al reintento, al revés que el orden por defecto de Resilience4j. Se configura con `circuit-breaker-aspect-order` y `retry-aspect-order`. Así, el circuito cuenta el resultado final de cada petición y no cada intento. Un circuito abierto corta la llamada antes de llegar al reintento.
+- **Motivo del orden:** hay un circuit breaker por servicio, pero el balanceador reparte entre instancias. Con el orden por defecto, una instancia caída de dos, que Eureka aún anuncia, produce un 50 % de intentos fallidos. Eso abre el circuito aunque el reintento haya rescatado todas las peticiones en la instancia sana. Se comprobó en la fase 3: con el orden por defecto, 5 de 10 transferencias se quedaron sin validación previa. Con el circuit breaker por fuera, 20 de 20 recibieron su respuesta real.
 - Los estados de los circuitos se exponen como métricas y en Actuator.

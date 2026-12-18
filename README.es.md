@@ -18,8 +18,8 @@ Cada patrón del proyecto resuelve un problema que el dominio ya tiene, y cada d
 |---|---|
 | `account-service` | Cuentas, saldos, reservas de fondos y libro mayor de partida doble |
 | `transfer-service` | Ciclo de vida de la transferencia, idempotencia HTTP y orquestación de la saga |
-| `notification-service` | Notificaciones al cliente construidas a partir de eventos |
-| `api-gateway` | Enrutado, validación de JWT y límite de peticiones |
+| `notification-service` | Avisos por correo al cliente a partir de eventos |
+| `api-gateway` | Punto de entrada único: enrutado, validación de JWT, CORS y, en la fase 5, límite de peticiones |
 | `discovery-server` | Registro de servicios con Eureka |
 | `clearing-network-simulator` | Red interbancaria externa simulada |
 
@@ -38,9 +38,9 @@ Cada fase termina con una etiqueta Git (`phase-0`, `phase-1`, …) para que se p
 | 0. Cimientos | Monorepo Maven, infraestructura en Docker Compose, CI y reglas de arquitectura | ✅ Terminada |
 | 1. Cuentas | Apertura de cuentas, depósitos de demostración, saldos y extractos, con JWT | ✅ Terminada |
 | 2. Transferencias internas | Kafka, outbox, inbox, idempotencia, control de concurrencia y trazas distribuidas | ✅ Terminada |
-| 3. Borde | Gateway, Eureka, balanceo de carga y circuit breakers | ⏳ Siguiente |
-| 4. Transferencias interbancarias | Saga, compensación y conciliación | Planificada |
-| 5. Operación | Notificaciones, límite de peticiones, dashboards y pruebas de carga | Planificada |
+| 3. Borde | Gateway, Eureka, dos instancias de cuentas, balanceo de carga, reintentos y circuit breaker | ✅ Terminada |
+| 4. Transferencias interbancarias | Saga, compensación y conciliación | ⏳ Siguiente |
+| 5. Operación | Avisos por correo, límite de peticiones, dashboards y pruebas de carga | Planificada |
 | 6. Despliegue | Kubernetes y después AWS | Planificada |
 
 ## Puesta en marcha
@@ -78,23 +78,30 @@ Para levantar también Kafka UI: `docker compose --profile tools up -d`.
 ./mvnw verify
 ```
 
-En PowerShell: `.\mvnw.cmd verify`. Las pruebas de integración arrancan PostgreSQL y Kafka con Testcontainers. Las de punta a punta, en `e2e-tests`, arrancan además Keycloak y los dos servicios empaquetados. Docker debe estar en marcha.
+En PowerShell: `.\mvnw.cmd verify`. Las pruebas de integración arrancan PostgreSQL y Kafka con Testcontainers. Las de punta a punta, en `e2e-tests`, arrancan además Keycloak y los jars empaquetados: discovery-server, dos instancias de account-service, transfer-service y el gateway, por el que entran todas las peticiones. Docker debe estar en marcha.
 
 ### 4. Arrancar los servicios
 
 ```bash
 ./mvnw package -DskipTests
+java -jar discovery-server/target/discovery-server-0.1.0-SNAPSHOT.jar
 java -jar account-service/target/account-service-0.1.0-SNAPSHOT.jar
+SERVER_PORT=8084 java -jar account-service/target/account-service-0.1.0-SNAPSHOT.jar
 java -jar transfer-service/target/transfer-service-0.1.0-SNAPSHOT.jar
+java -jar api-gateway/target/api-gateway-0.1.0-SNAPSHOT.jar
 ```
 
-Arranca cada servicio en su propia terminal. account-service escucha en el puerto 8081 y transfer-service en el 8082. Cada uno aplica sus migraciones de Flyway al arrancar y lee las credenciales de su base de datos del `.env`.
+Arranca cada proceso en su propia terminal y, primero, discovery-server: los demás se registran en él. La segunda instancia de account-service es opcional y solo cambia el puerto; en PowerShell, `$env:SERVER_PORT=8084` antes del `java -jar`. Cada servicio aplica sus migraciones de Flyway al arrancar y lee las credenciales de su base de datos del `.env`.
+
+Todas las peticiones entran por el gateway, en el puerto 8080. Los puertos de los servicios siguen abiertos para depurar. CORS está cerrado por defecto: para llamar desde un navegador, arranca el gateway con `GATEWAY_CORS_ALLOWED_ORIGINS` (por ejemplo, `http://localhost:5173`).
 
 ### Endpoints locales
 
 | Servicio | URL |
 |---|---|
-| account-service | http://localhost:8081 |
+| api-gateway | http://localhost:8080 |
+| Panel de Eureka | http://localhost:8761 |
+| account-service | http://localhost:8081 y http://localhost:8084 |
 | transfer-service | http://localhost:8082 |
 | Consola de administración de Keycloak | http://localhost:8180 (usuario `admin`, contraseña en `.env`) |
 | Grafana | http://localhost:3000 |
@@ -121,15 +128,15 @@ El cliente `novicebank-cli` admite el flujo de contraseña solo para scripts loc
 Con el token en `TOKEN` y el identificador de una cuenta en `ACCOUNT`:
 
 ```bash
-curl -s -X POST http://localhost:8081/api/v1/accounts \
+curl -s -X POST http://localhost:8080/api/v1/accounts \
   -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" -d '{"currency":"USD"}'
 
-curl -s -X POST http://localhost:8081/api/v1/accounts/$ACCOUNT/demo-deposits \
+curl -s -X POST http://localhost:8080/api/v1/accounts/$ACCOUNT/demo-deposits \
   -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" -d '{"amount":"500.00","currency":"USD"}'
 
-curl -s http://localhost:8081/api/v1/accounts/$ACCOUNT/entries -H "Authorization: Bearer $TOKEN"
+curl -s http://localhost:8080/api/v1/accounts/$ACCOUNT/entries -H "Authorization: Bearer $TOKEN"
 ```
 
 Repetir un `POST` con la misma `Idempotency-Key` devuelve la respuesta original con `Idempotent-Replayed: true`. El contrato completo está en los [casos de uso](docs/casos-de-uso/README.md).
@@ -139,16 +146,16 @@ Repetir un `POST` con la misma `Idempotency-Key` devuelve la respuesta original 
 Con fondos en `ACCOUNT` y el número de una cuenta de `bob` en `DESTINATION`:
 
 ```bash
-curl -s -i -X POST http://localhost:8082/api/v1/transfers \
+curl -s -i -X POST http://localhost:8080/api/v1/transfers \
   -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
   -d "{\"sourceAccountId\":\"$ACCOUNT\",\"destinationAccountNumber\":\"$DESTINATION\",\"amount\":\"150.00\",\"currency\":\"USD\"}"
 
-curl -s http://localhost:8082/api/v1/transfers/$TRANSFER -H "Authorization: Bearer $TOKEN"
-curl -s "http://localhost:8082/api/v1/transfers?status=COMPLETED" -H "Authorization: Bearer $TOKEN"
+curl -s http://localhost:8080/api/v1/transfers/$TRANSFER -H "Authorization: Bearer $TOKEN"
+curl -s "http://localhost:8080/api/v1/transfers?status=COMPLETED" -H "Authorization: Bearer $TOKEN"
 ```
 
-El `POST` responde `202 Accepted` con la transferencia `PENDING` y una cabecera `Location`. account-service la registra en el libro mayor a través de Kafka, y poco después la transferencia está `COMPLETED`, o `REJECTED` con su motivo. Mientras está `PENDING`, la consulta responde con `Retry-After: 1`. En Grafana (Explore, Tempo) todo el flujo aparece como una sola traza que recorre los dos servicios.
+El `POST` responde `202 Accepted` con la transferencia `PENDING` y una cabecera `Location`. account-service la registra en el libro mayor a través de Kafka, y poco después la transferencia está `COMPLETED`, o `REJECTED` con su motivo. Mientras está `PENDING`, la consulta responde con `Retry-After: 1`. En Grafana (Explore, Tempo) todo el flujo aparece como una sola traza que recorre el gateway y los dos servicios.
 
 ## Estructura del repositorio
 
@@ -158,6 +165,8 @@ novicebank/
 ├── contracts/             JSON Schema de los mensajes de Kafka
 ├── infrastructure/        configuración de PostgreSQL, Kafka y Keycloak, y scripts
 ├── architecture-rules/    reglas de ArchUnit compartidas por los servicios hexagonales
+├── discovery-server/      registro de servicios con Eureka
+├── api-gateway/           punto de entrada único
 ├── account-service/
 ├── transfer-service/
 ├── e2e-tests/             pruebas de punta a punta contra los servicios empaquetados

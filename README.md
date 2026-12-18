@@ -18,8 +18,8 @@ Every pattern in the project solves a problem the domain already has, and every 
 |---|---|
 | `account-service` | Accounts, balances, fund holds and the double-entry ledger |
 | `transfer-service` | Transfer lifecycle, HTTP idempotency and saga orchestration |
-| `notification-service` | Customer notifications built from events |
-| `api-gateway` | Routing, JWT validation and rate limiting |
+| `notification-service` | Email notifications to customers, built from events |
+| `api-gateway` | Single entry point: routing, JWT validation, CORS and, in phase 5, rate limiting |
 | `discovery-server` | Eureka service registry |
 | `clearing-network-simulator` | Simulated external interbank network |
 
@@ -38,9 +38,9 @@ Each phase ends with a Git tag (`phase-0`, `phase-1`, …) so you can follow how
 | 0. Foundations | Maven monorepo, Docker Compose infrastructure, CI, architecture rules | ✅ Done |
 | 1. Accounts | Open accounts, demo deposits, balances and statements, secured with JWT | ✅ Done |
 | 2. Internal transfers | Kafka, outbox, inbox, idempotency, concurrency control and distributed tracing | ✅ Done |
-| 3. Edge | Gateway, Eureka, load balancing and circuit breakers | ⏳ Next |
-| 4. Interbank transfers | Saga, compensation and reconciliation | Planned |
-| 5. Operations | Notifications, rate limiting, dashboards and load tests | Planned |
+| 3. Edge | Gateway, Eureka, two account instances, load balancing, retries and circuit breaker | ✅ Done |
+| 4. Interbank transfers | Saga, compensation and reconciliation | ⏳ Next |
+| 5. Operations | Email notifications, rate limiting, dashboards and load tests | Planned |
 | 6. Deployment | Kubernetes, then AWS | Planned |
 
 ## Getting started
@@ -78,23 +78,30 @@ To also start Kafka UI: `docker compose --profile tools up -d`.
 ./mvnw verify
 ```
 
-On Windows PowerShell: `.\mvnw.cmd verify`. Integration tests start PostgreSQL and Kafka with Testcontainers, and the end-to-end tests in `e2e-tests` also start Keycloak and run both packaged services, so Docker must be running.
+On Windows PowerShell: `.\mvnw.cmd verify`. Integration tests start PostgreSQL and Kafka with Testcontainers, and the end-to-end tests in `e2e-tests` also start Keycloak and run the packaged jars: discovery-server, two account-service instances, transfer-service and the gateway, which every request goes through. Docker must be running.
 
 ### 4. Run the services
 
 ```bash
 ./mvnw package -DskipTests
+java -jar discovery-server/target/discovery-server-0.1.0-SNAPSHOT.jar
 java -jar account-service/target/account-service-0.1.0-SNAPSHOT.jar
+SERVER_PORT=8084 java -jar account-service/target/account-service-0.1.0-SNAPSHOT.jar
 java -jar transfer-service/target/transfer-service-0.1.0-SNAPSHOT.jar
+java -jar api-gateway/target/api-gateway-0.1.0-SNAPSHOT.jar
 ```
 
-Run each service in its own terminal. account-service listens on port 8081 and transfer-service on 8082. Each one applies its Flyway migrations on startup and reads its database credentials from `.env`.
+Run each process in its own terminal, starting with discovery-server: the others register with it. The second account-service instance is optional and only changes the port; on PowerShell, set `$env:SERVER_PORT=8084` before `java -jar`. Each service applies its Flyway migrations on startup and reads its database credentials from `.env`.
+
+Every request goes through the gateway on port 8080. The service ports stay open for debugging. CORS is closed by default: to call the API from a browser, start the gateway with `GATEWAY_CORS_ALLOWED_ORIGINS` (for example, `http://localhost:5173`).
 
 ### Local endpoints
 
 | Service | URL |
 |---|---|
-| account-service | http://localhost:8081 |
+| api-gateway | http://localhost:8080 |
+| Eureka dashboard | http://localhost:8761 |
+| account-service | http://localhost:8081 and http://localhost:8084 |
 | transfer-service | http://localhost:8082 |
 | Keycloak admin console | http://localhost:8180 (user `admin`, password from `.env`) |
 | Grafana | http://localhost:3000 |
@@ -121,15 +128,15 @@ The `novicebank-cli` client allows the password grant for local scripts only. Re
 With the token in `TOKEN` and an account id in `ACCOUNT`:
 
 ```bash
-curl -s -X POST http://localhost:8081/api/v1/accounts \
+curl -s -X POST http://localhost:8080/api/v1/accounts \
   -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" -d '{"currency":"USD"}'
 
-curl -s -X POST http://localhost:8081/api/v1/accounts/$ACCOUNT/demo-deposits \
+curl -s -X POST http://localhost:8080/api/v1/accounts/$ACCOUNT/demo-deposits \
   -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" -d '{"amount":"500.00","currency":"USD"}'
 
-curl -s http://localhost:8081/api/v1/accounts/$ACCOUNT/entries -H "Authorization: Bearer $TOKEN"
+curl -s http://localhost:8080/api/v1/accounts/$ACCOUNT/entries -H "Authorization: Bearer $TOKEN"
 ```
 
 Repeating a `POST` with the same `Idempotency-Key` returns the original response with `Idempotent-Replayed: true`. The full contract is in the [use cases](docs/casos-de-uso/README.md).
@@ -139,16 +146,16 @@ Repeating a `POST` with the same `Idempotency-Key` returns the original response
 With `ACCOUNT` funded and the number of an account of `bob` in `DESTINATION`:
 
 ```bash
-curl -s -i -X POST http://localhost:8082/api/v1/transfers \
+curl -s -i -X POST http://localhost:8080/api/v1/transfers \
   -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
   -d "{\"sourceAccountId\":\"$ACCOUNT\",\"destinationAccountNumber\":\"$DESTINATION\",\"amount\":\"150.00\",\"currency\":\"USD\"}"
 
-curl -s http://localhost:8082/api/v1/transfers/$TRANSFER -H "Authorization: Bearer $TOKEN"
-curl -s "http://localhost:8082/api/v1/transfers?status=COMPLETED" -H "Authorization: Bearer $TOKEN"
+curl -s http://localhost:8080/api/v1/transfers/$TRANSFER -H "Authorization: Bearer $TOKEN"
+curl -s "http://localhost:8080/api/v1/transfers?status=COMPLETED" -H "Authorization: Bearer $TOKEN"
 ```
 
-The `POST` answers `202 Accepted` with the transfer `PENDING` and a `Location` header. account-service posts it in the ledger through Kafka, and a moment later the transfer is `COMPLETED` or `REJECTED` with its reason. While it is `PENDING`, the query answers with `Retry-After: 1`. In Grafana (Explore, Tempo) the whole flow appears as a single trace across both services.
+The `POST` answers `202 Accepted` with the transfer `PENDING` and a `Location` header. account-service posts it in the ledger through Kafka, and a moment later the transfer is `COMPLETED` or `REJECTED` with its reason. While it is `PENDING`, the query answers with `Retry-After: 1`. In Grafana (Explore, Tempo) the whole flow appears as a single trace across the gateway and both services.
 
 ## Repository layout
 
@@ -158,6 +165,8 @@ novicebank/
 ├── contracts/             JSON Schema of the Kafka messages
 ├── infrastructure/        PostgreSQL, Kafka and Keycloak setup, scripts
 ├── architecture-rules/    shared ArchUnit rules for the hexagonal services
+├── discovery-server/      Eureka service registry
+├── api-gateway/           single entry point
 ├── account-service/
 ├── transfer-service/
 ├── e2e-tests/             end-to-end tests against the packaged services

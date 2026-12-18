@@ -1,6 +1,6 @@
 # NoviceBank: diseño y arquitectura
 
-Estado: **v0.5**, 16 de diciembre de 2026. Las fases 1 y 2 están implementadas: cuentas en account-service y transferencias internas entre account-service y transfer-service. Las decisiones de base están confirmadas en la [sección 12](#12-decisiones-confirmadas).
+Estado: **v0.6**, 18 de diciembre de 2026. Las fases 1 a 3 están implementadas: cuentas en account-service, transferencias internas entre account-service y transfer-service, y el borde, con api-gateway, discovery-server y dos instancias de account-service. Las decisiones de base están confirmadas en la [sección 12](#12-decisiones-confirmadas).
 
 | Documento | Contenido |
 |---|---|
@@ -60,17 +60,19 @@ flowchart TB
     ntfdb[("notification_db")]
     kafka{{"Kafka"}}
     net["clearing-network-simulator (sistema externo)"]
+    mail["Mailpit (correo local)"]
 
     client -->|"login OIDC"| kc
     client -->|"REST + JWT"| gw
     gw --> acc
     gw --> trf
-    gw --> ntf
     trf -->|"consulta HTTP balanceada"| acc
     trf -->|"HTTP con Resilience4j"| net
     trf <-->|"comandos y eventos"| kafka
     acc <-->|"comandos y eventos"| kafka
-    kafka --> ntf
+    kafka -->|"eventos de transferencia"| ntf
+    ntf -->|"SMTP"| mail
+    ntf -.->|"correo del cliente"| kc
     acc --- accdb
     trf --- trfdb
     ntf --- ntfdb
@@ -93,9 +95,9 @@ Se elige `account-service` porque es el que más tráfico recibe y el que guarda
 |---|---|---|
 | **account-service** | Cuentas, saldos, reservas de fondos y libro mayor. Única autoridad sobre el dinero. | No sabe qué es una red interbancaria |
 | **transfer-service** | Ciclo de vida de la transferencia, idempotencia HTTP y orquestación de la saga | No modifica ni guarda saldos |
-| **notification-service** | Bandeja de avisos del cliente, construida a partir de eventos | No participa en la decisión de transferir |
-| **api-gateway** | Enrutado, validación de JWT, límite de peticiones y CORS | No contiene lógica de negocio |
-| **discovery-server** | Registro de instancias | |
+| **notification-service** | Avisos por correo al cliente, construidos a partir de eventos ([ADR 0022](adr/0022-avisos-por-correo-con-mailpit.md)) | No participa en la decisión de transferir ni tiene API pública |
+| **api-gateway** | Enrutado, validación de JWT, limpieza de cabeceras, CORS y, en la fase 5, límite de peticiones ([ADR 0019](adr/0019-responsabilidades-del-gateway-en-el-borde.md)) | No contiene lógica de negocio ni comprueba roles |
+| **discovery-server** | Registro de instancias con Eureka ([ADR 0018](adr/0018-descubrimiento-con-eureka-y-balanceo-en-el-cliente.md)) | No se registra a sí mismo |
 | **clearing-network-simulator** | Simula la red externa: demoras, errores, rechazos y respuestas perdidas | No se registra en Eureka porque representa a un tercero |
 
 **No hay `customer-service` en la v1.** Keycloak ya resuelve registro, login, contraseñas y roles. Un servicio propio de usuarios solo guardaría nombre y correo, y además habría que mantenerlo sincronizado con Keycloak: sería un CRUD sin reglas de negocio. Las cuentas guardan el `sub` del token como identificador del propietario. Tendría sentido añadirlo con un proceso de alta con reglas propias, como verificación de identidad (KYC) o límites por perfil de cliente.
@@ -115,7 +117,7 @@ La validación previa es una ayuda, no una garantía: los datos pueden cambiar u
 |---|---|---|---|
 | `ledger.commands.v1` | transfer | account | `PostInternalTransfer`, `ReserveFunds`, `CaptureFunds`, `ReleaseFunds` |
 | `ledger.events.v1` | account | transfer | `InternalTransferPosted`, `FundsReserved`, `FundsCaptured`, `FundsReleased`, `LedgerCommandRejected` |
-| `transfer.events.v1` | transfer | notification | `TransferCompleted`, `TransferRejected` |
+| `transfer.events.v1` | transfer | notification | `TransferCompleted`, `TransferRejected`, `TransferUnderReview` |
 
 - **Clave de partición:** `transferId`, para conservar el orden dentro de cada transferencia.
 - **Sobre común:** `messageId`, `type`, `schemaVersion`, `occurredAt` y `payload`. El contexto de traza viaja en la cabecera `traceparent`, que hace de identificador de correlación. El contrato completo está en [`api/mensajes.md`](api/mensajes.md).
@@ -269,23 +271,36 @@ El resultado es entrega **al menos una vez** con **efecto único**. No se afirma
 
 | Llamada | Timeout de respuesta | Reintentos | Circuit breaker | Al fallar |
 |---|---|---|---|---|
-| transfer → account (consulta) | 1 s | 1 | Sí | Se acepta como `PENDING` |
+| transfer → account (consulta) | 1 s | 1, en otra instancia | Sí, por fuera del reintento | Se acepta como `PENDING` |
 | transfer → red externa (envío) | 3 s | 2, misma referencia | Sí, más bulkhead | Timeout: `CONFIRMATION_UNKNOWN`. Circuito abierto: sigue en `FUNDS_RESERVED` y se reintenta luego |
 | transfer → red externa (conciliación) | 2 s | Los de la propia conciliación | Sí | Siguiente ciclo |
-| gateway → servicios | 5 s | Ninguno en `POST` | No | `504` |
+| gateway → servicios | 5 s | 1, solo `GET` con conexión rechazada | No | Timeout: `504`. Sin instancia o conexión rechazada: `503` |
 
-Son valores iniciales, que se ajustarán con las pruebas de carga.
+Los timeouts de conexión son de 500 ms (transfer → account) y 1 s (gateway). Son valores iniciales, que se ajustarán con las pruebas de carga.
 
-- **Un solo responsable de reintentar.** Si reintentan el gateway, el cliente HTTP y el servicio, un fallo se multiplica por todos ellos.
+- **Un solo responsable de reintentar.** Si reintentan el gateway, el cliente HTTP y el servicio, un fallo se multiplica por todos ellos. El gateway solo reintenta lo que con seguridad no llegó a ningún servicio ([ADR 0020](adr/0020-reintento-en-el-gateway-solo-ante-conexion-rechazada.md)).
 - **Solo se reintentan fallos transitorios**, con backoff exponencial y jitter. Un `4xx` de validación no se reintenta.
+- **El circuit breaker envuelve al reintento.** Hay un circuito por servicio, pero el balanceador reparte entre instancias. Así, una instancia caída de dos no abre el circuito si el reintento rescata la petición en la otra ([ADR 0006](adr/0006-resilience4j-para-llamadas-http.md)).
 - **Resilience4j y no el `@Retryable` nativo de Spring Framework 7:** el nativo cubre reintentos y límite de concurrencia, pero no circuit breaker. Usar una sola librería para las llamadas HTTP mantiene clara la composición entre patrones. En los consumidores Kafka se usa el manejo de errores de Spring Kafka.
+
+### Caída de una instancia
+
+Medido en la fase 3 con una de las dos instancias de account-service terminada de golpe:
+
+| Qué | Cuánto dura | Qué lo cubre |
+|---|---|---|
+| Eureka sigue anunciando la instancia muerta | Entre 15 y 25 s | Reintento de `GET` en el gateway y reintento de la validación previa. Los `POST` que caen en ella reciben `503` y se pueden repetir con la misma `Idempotency-Key` |
+| Una instancia nueva aparece disponible | Unos 5 s después de estar lista | Se registra como `STARTING` y solo pasa a `UP` cuando su salud lo indica |
+| Kafka reasigna las particiones de la instancia muerta | Unos 15 s (`session.timeout.ms`, [ADR 0021](adr/0021-deteccion-de-consumidores-kafka-caidos.md)) | Las órdenes esperan en su partición: se retrasan, no se pierden |
 
 ## 9. Seguridad
 
 - **Keycloak** emite los tokens mediante OpenID Connect. El flujo es Authorization Code con PKCE.
 - **Cada servicio es un resource server** y valida firma, emisor, audiencia y expiración. El gateway también valida, pero no es la única barrera.
+- **El gateway limpia la entrada:** elimina las cabeceras de identidad que envíe el cliente, sustituye las `X-Forwarded-*` por los valores reales de la conexión, no expone la validación previa ni el Actuator salvo `health` e `info`, y mantiene CORS cerrado salvo los orígenes configurados ([ADR 0019](adr/0019-responsabilidades-del-gateway-en-el-borde.md)).
 - **Autorización por propietario** dentro del servicio: pedir una cuenta ajena devuelve `404`, para no revelar que existe.
 - **Roles:** `CUSTOMER` opera sus cuentas y `OPERATOR` resuelve las transferencias en `MANUAL_REVIEW`.
+- **Cuentas de servicio:** `notification-service` consulta los correos de los clientes en Keycloak con *client credentials* y solo el rol `view-users`. Los correos nunca viajan por Kafka ni aparecen en logs ([ADR 0022](adr/0022-avisos-por-correo-con-mailpit.md)).
 - **Validación previa:** `transfer-service` reenvía el token del usuario, así `account-service` aplica sus propias reglas. De la cuenta destino solo se informa si puede recibir: una cuenta congelada o cerrada se presenta igual que una inexistente.
 - **Número de cuenta con exposición mínima:** nunca en URLs ni completo en logs o trazas, y enmascarado en toda respuesta que no sea la de las cuentas del propio cliente ([ADR 0015](adr/0015-exposicion-minima-del-numero-de-cuenta.md)).
 - **Errores** con Problem Details (RFC 9457), sin trazas ni detalles internos.
@@ -302,8 +317,8 @@ novicebank/
 ├── contracts/                 JSON Schema de los mensajes
 ├── infrastructure/            configuración de PostgreSQL, Kafka y Keycloak, y scripts
 ├── architecture-rules/        reglas de ArchUnit compartidas
-├── discovery-server/          (fase 3)
-├── api-gateway/               (fase 3)
+├── discovery-server/
+├── api-gateway/
 ├── account-service/
 ├── transfer-service/
 ├── notification-service/      (fase 5)
@@ -346,6 +361,7 @@ com.novicebank.transfer
 | Datos | PostgreSQL, Spring Data JPA, Flyway |
 | Mensajería | Kafka en modo KRaft, Spring Kafka |
 | Identidad | Keycloak |
+| Correo | `spring-boot-starter-mail`, con Mailpit en local |
 | API | springdoc-openapi 3.3.0 |
 | Observabilidad | OpenTelemetry, Micrometer, Grafana con Prometheus, Loki y Tempo |
 | Pruebas | JUnit, Testcontainers, WireMock, ArchUnit |
@@ -358,12 +374,14 @@ com.novicebank.transfer
 
 - **Dominio:** unitarias, sin Spring. Son la mayoría.
 - **Adaptadores:** PostgreSQL y Kafka reales con Testcontainers; la red externa con WireMock.
+- **Gateway:** contra servidores HTTP reales que hacen de servicios y con tokens firmados en la propia prueba. Cubren rutas, autenticación, cabeceras, CORS, timeouts, caída de instancias y el reintento.
 - **Contratos:** cada servicio valida contra los JSON Schema de `contracts/` los mensajes que publica y los que recibe en sus pruebas ([ADR 0017](adr/0017-contratos-de-mensajes-y-pruebas-de-punta-a-punta.md)).
-- **Extremo a extremo:** pocas, sobre los flujos de la sección 5. El módulo `e2e-tests` ejecuta los jars empaquetados contra PostgreSQL, Kafka y Keycloak en Testcontainers, y puede detener un servicio o pausar Kafka para provocar fallos.
+- **Extremo a extremo:** pocas, sobre los flujos de la sección 5. El módulo `e2e-tests` ejecuta los jars empaquetados contra PostgreSQL, Kafka y Keycloak en Testcontainers: discovery-server, dos instancias de account-service, transfer-service y el gateway, por el que entran todas las peticiones. Puede detener un servicio o pausar Kafka para provocar fallos.
 - **Las que demuestran el diseño:**
   - 1.000 transferencias concurrentes cruzadas terminan con suma cero y ningún saldo negativo (fase 2, `e2e-tests`).
   - 50 peticiones simultáneas con la misma clave crean una sola transferencia (fase 2, `e2e-tests`).
   - Con `account-service` detenido, una transferencia aceptada se completa cuando vuelve (fase 2, `e2e-tests`).
+  - Con una instancia de `account-service` muerta y aún anunciada en Eureka, todas las consultas por el gateway responden y las validaciones previas reciben su respuesta real, con el circuito cerrado (fase 3, `e2e-tests`).
   - Si la red procesa el pago y pierde la respuesta, la conciliación lo completa sin duplicarlo (fase 4).
 
 ### Fases
@@ -377,14 +395,14 @@ Cada fase termina en algo que funciona y se puede mostrar.
 | **2. Transferencia interna** | Flujo 5.1 completo con validación previa simple y trazas distribuidas | Kafka, outbox, inbox, concurrencia |
 | **3. Borde** | Gateway, Eureka, dos instancias de cuentas, balanceo y circuit breaker en la validación previa | Enrutado, balanceo, circuit breaker |
 | **4. Interbancaria** | Simulador y flujo 5.2 completo | Saga, compensación, conciliación |
-| **5. Operación** | Notificaciones, límite de peticiones, dashboards y pruebas de carga | Observabilidad y fallos provocados |
+| **5. Operación** | Avisos por correo, límite de peticiones, dashboards y pruebas de carga | Observabilidad y fallos provocados |
 | **6. Despliegue** | Kubernetes y después AWS | Probes, escalado, infraestructura como código |
 
 Las trazas entran en la fase 2 porque depurar un flujo asíncrono sin ellas es ir a ciegas. El contexto de traza se guarda en el outbox para no perderlo entre la petición y la publicación.
 
 ### Casos de uso
 
-La especificación detallada está en [`casos-de-uso/`](casos-de-uso/README.md). UC-01 a UC-06 ya están especificados; el resto se especificará al cerrar la fase 3.
+La especificación detallada está en [`casos-de-uso/`](casos-de-uso/README.md). Los diez casos de uso están especificados; UC-07 a UC-10 se escribieron al cerrar la fase 3.
 
 | ID | Caso de uso | Fase |
 |---|---|---|
@@ -397,7 +415,7 @@ La especificación detallada está en [`casos-de-uso/`](casos-de-uso/README.md).
 | UC-07 | Transferir a otro banco | 4 |
 | UC-08 | Conciliar una transferencia sin confirmar | 4 |
 | UC-09 | Resolver una transferencia en revisión manual | 4 |
-| UC-10 | Consultar las notificaciones | 5 |
+| UC-10 | Avisar por correo de las transferencias | 5 |
 
 ## 12. Decisiones confirmadas
 

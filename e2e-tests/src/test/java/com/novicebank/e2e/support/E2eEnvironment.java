@@ -15,9 +15,14 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
+
+import static org.awaitility.Awaitility.await;
 
 public final class E2eEnvironment {
 
@@ -26,6 +31,12 @@ public final class E2eEnvironment {
     private static final List<String> NO_TELEMETRY_EXPORT = List.of(
             "--management.tracing.export.otlp.enabled=false",
             "--management.otlp.metrics.export.enabled=false");
+    private static final String ACCOUNT_SERVICE = "ACCOUNT-SERVICE";
+    private static final String TRANSFER_SERVICE = "TRANSFER-SERVICE";
+    private static final String API_GATEWAY = "API-GATEWAY";
+    private static final Duration REGISTRATION_TIMEOUT = Duration.ofMinutes(1);
+    private static final Duration CLIENT_REGISTRY_REFRESH = Duration.ofSeconds(6);
+    private static final Duration CIRCUIT_RECOVERY_TIMEOUT = Duration.ofSeconds(30);
     private static final E2eEnvironment INSTANCE = new E2eEnvironment();
 
     private final String demoPassword = secret();
@@ -61,9 +72,13 @@ public final class E2eEnvironment {
             .withExposedPorts(8080, 9000)
             .waitingFor(Wait.forHttp("/health/ready").forPort(9000).withStartupTimeout(Duration.ofMinutes(3)));
 
-    private ServiceProcess accountService;
+    private ServiceProcess discoveryServer;
+    private ServiceRegistry registry;
+    private List<ServiceProcess> accountServices;
     private boolean kafkaPaused;
     private ServiceProcess transferService;
+    private ServiceProcess apiGateway;
+    private CircuitBreakers transferCircuitBreakers;
     private boolean started;
 
     private E2eEnvironment() {
@@ -81,17 +96,13 @@ public final class E2eEnvironment {
         createTopics();
         prepareWorkDirectory();
 
-        int accountPort = freePort();
-        accountService = new ServiceProcess("account-service",
-                Path.of(System.getProperty("e2e.account-service.jar")), WORK, accountPort, Map.of(
-                "SERVER_PORT", String.valueOf(accountPort),
-                "ACCOUNT_DB_URL", jdbcUrl("account_db"),
-                "ACCOUNT_DB_PASSWORD", accountDbPassword,
-                "KAFKA_BOOTSTRAP_SERVERS", kafka.getBootstrapServers(),
-                "KEYCLOAK_ISSUER_URI", issuer(),
-                "KEYCLOAK_JWK_SET_URI", issuer() + "/protocol/openid-connect/certs",
-                "NOVICEBANK_MAX_ACCOUNTS_PER_CUSTOMER", "100",
-                "NOVICEBANK_DEMO_DEPOSITS_PER_DAY", "100"), NO_TELEMETRY_EXPORT);
+        int discoveryPort = freePort();
+        discoveryServer = new ServiceProcess("discovery-server",
+                Path.of(System.getProperty("e2e.discovery-server.jar")), WORK, discoveryPort, Map.of(
+                "SERVER_PORT", String.valueOf(discoveryPort)), List.of());
+        String eurekaUrl = discoveryServer.baseUrl().resolve("/eureka/").toString();
+        accountServices = List.of(accountService("account-service-1", eurekaUrl),
+                accountService("account-service-2", eurekaUrl));
         int transferPort = freePort();
         transferService = new ServiceProcess("transfer-service",
                 Path.of(System.getProperty("e2e.transfer-service.jar")), WORK, transferPort, Map.of(
@@ -101,15 +112,83 @@ public final class E2eEnvironment {
                 "KAFKA_BOOTSTRAP_SERVERS", kafka.getBootstrapServers(),
                 "KEYCLOAK_ISSUER_URI", issuer(),
                 "KEYCLOAK_JWK_SET_URI", issuer() + "/protocol/openid-connect/certs",
-                "ACCOUNT_SERVICE_URL", accountService.baseUrl().toString()), NO_TELEMETRY_EXPORT);
+                "EUREKA_URL", eurekaUrl), NO_TELEMETRY_EXPORT);
+        int gatewayPort = freePort();
+        apiGateway = new ServiceProcess("api-gateway",
+                Path.of(System.getProperty("e2e.api-gateway.jar")), WORK, gatewayPort, Map.of(
+                "SERVER_PORT", String.valueOf(gatewayPort),
+                "KEYCLOAK_ISSUER_URI", issuer(),
+                "KEYCLOAK_JWK_SET_URI", issuer() + "/protocol/openid-connect/certs",
+                "EUREKA_URL", eurekaUrl), NO_TELEMETRY_EXPORT);
+        transferCircuitBreakers = new CircuitBreakers(transferService);
         Runtime.getRuntime().addShutdownHook(new Thread(this::stopServices));
-        accountService.start();
+        discoveryServer.start();
+        registry = new ServiceRegistry(discoveryServer.baseUrl());
+        startAccountServices();
         transferService.start();
+        apiGateway.start();
+        await().atMost(REGISTRATION_TIMEOUT).until(() -> registry.isUp(TRANSFER_SERVICE, transferService)
+                && registry.isUp(API_GATEWAY, apiGateway));
+        pause(CLIENT_REGISTRY_REFRESH);
         started = true;
     }
 
-    public ServiceProcess accountService() {
-        return accountService;
+    public synchronized void startAccountServices() {
+        List<ServiceProcess> stopped = accountServices.stream().filter(service -> !service.isRunning()).toList();
+        if (stopped.isEmpty()) {
+            return;
+        }
+        Instant restartedAt = Instant.now();
+        stopped.forEach(ServiceProcess::start);
+        await().atMost(REGISTRATION_TIMEOUT).until(() -> stopped.stream()
+                .allMatch(service -> registry.isUpSince(ACCOUNT_SERVICE, service, restartedAt)));
+        if (transferService.isRunning()) {
+            pause(CLIENT_REGISTRY_REFRESH);
+            await().atMost(CIRCUIT_RECOVERY_TIMEOUT).until(() -> !"OPEN".equals(
+                    transferCircuitBreakers.state(CircuitBreakers.ACCOUNT_SERVICE)));
+        }
+    }
+
+    public synchronized void startTransferService() {
+        if (transferService.isRunning()) {
+            return;
+        }
+        Instant restartedAt = Instant.now();
+        transferService.start();
+        await().atMost(REGISTRATION_TIMEOUT)
+                .until(() -> registry.isUpSince(TRANSFER_SERVICE, transferService, restartedAt));
+        pause(CLIENT_REGISTRY_REFRESH);
+    }
+
+    public synchronized void crashAccountServices() {
+        accountServices.forEach(ServiceProcess::crash);
+    }
+
+    public ServiceProcess discoveryServer() {
+        return discoveryServer;
+    }
+
+    public ServiceRegistry registry() {
+        return registry;
+    }
+
+    public List<ServiceProcess> accountServices() {
+        return accountServices;
+    }
+
+    public ServiceProcess apiGateway() {
+        return apiGateway;
+    }
+
+    public List<ServiceProcess> services() {
+        List<ServiceProcess> services = new ArrayList<>(accountServices);
+        services.add(transferService);
+        services.add(apiGateway);
+        return List.copyOf(services);
+    }
+
+    public CircuitBreakers transferCircuitBreakers() {
+        return transferCircuitBreakers;
     }
 
     public ServiceProcess transferService() {
@@ -131,8 +210,33 @@ public final class E2eEnvironment {
     }
 
     public Customer customer(String username) {
-        return new Customer(username, demoPassword, URI.create(issuer()), accountService.baseUrl(),
-                transferService.baseUrl());
+        return new Customer(username, demoPassword, URI.create(issuer()), apiGateway.baseUrl());
+    }
+
+    private ServiceProcess accountService(String name, String eurekaUrl) {
+        int port = freePort();
+        return new ServiceProcess(name, Path.of(System.getProperty("e2e.account-service.jar")), WORK, port, Map.of(
+                "SERVER_PORT", String.valueOf(port),
+                "ACCOUNT_DB_URL", jdbcUrl("account_db"),
+                "ACCOUNT_DB_PASSWORD", accountDbPassword,
+                "KAFKA_BOOTSTRAP_SERVERS", kafka.getBootstrapServers(),
+                "KEYCLOAK_ISSUER_URI", issuer(),
+                "KEYCLOAK_JWK_SET_URI", issuer() + "/protocol/openid-connect/certs",
+                "EUREKA_URL", eurekaUrl,
+                "NOVICEBANK_MAX_ACCOUNTS_PER_CUSTOMER", "100",
+                "NOVICEBANK_DEMO_DEPOSITS_PER_DAY", "100"), accessLogArguments(name));
+    }
+
+    private static List<String> accessLogArguments(String name) {
+        List<String> arguments = new ArrayList<>(NO_TELEMETRY_EXPORT);
+        arguments.addAll(List.of(
+                "--server.tomcat.accesslog.enabled=true",
+                "--server.tomcat.accesslog.directory=" + WORK.toAbsolutePath(),
+                "--server.tomcat.accesslog.prefix=" + name + "-access",
+                "--server.tomcat.accesslog.suffix=.log",
+                "--server.tomcat.accesslog.rotate=false",
+                "--server.tomcat.accesslog.buffered=false"));
+        return arguments;
     }
 
     private void createTopics() {
@@ -151,11 +255,17 @@ public final class E2eEnvironment {
     }
 
     private void stopServices() {
+        if (apiGateway != null) {
+            apiGateway.stop();
+        }
         if (transferService != null) {
             transferService.stop();
         }
-        if (accountService != null) {
-            accountService.stop();
+        if (accountServices != null) {
+            accountServices.forEach(ServiceProcess::stop);
+        }
+        if (discoveryServer != null) {
+            discoveryServer.stop();
         }
     }
 
@@ -170,11 +280,22 @@ public final class E2eEnvironment {
     private static void prepareWorkDirectory() {
         try {
             Files.createDirectories(WORK);
-            for (String log : List.of("account-service.log", "transfer-service.log")) {
-                Files.deleteIfExists(WORK.resolve(log));
+            try (Stream<Path> files = Files.list(WORK)) {
+                for (Path log : files.filter(file -> file.getFileName().toString().endsWith(".log")).toList()) {
+                    Files.delete(log);
+                }
             }
         } catch (IOException e) {
             throw new UncheckedIOException(e);
+        }
+    }
+
+    private static void pause(Duration duration) {
+        try {
+            Thread.sleep(duration);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
         }
     }
 

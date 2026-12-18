@@ -35,17 +35,15 @@ public final class Customer {
     private final String username;
     private final String password;
     private final URI issuer;
-    private final URI accounts;
-    private final URI transfers;
+    private final URI api;
     private String token;
     private Instant tokenExpiresAt = Instant.EPOCH;
 
-    Customer(String username, String password, URI issuer, URI accountService, URI transferService) {
+    Customer(String username, String password, URI issuer, URI api) {
         this.username = username;
         this.password = password;
         this.issuer = issuer;
-        this.accounts = accountService;
-        this.transfers = transferService;
+        this.api = api;
     }
 
     public static Set<String> issuedAccountNumbers() {
@@ -57,19 +55,23 @@ public final class Customer {
     }
 
     public UUID openAccount() {
-        HttpResponse<String> response = post(accounts, "/api/v1/accounts", "{\"currency\":\"USD\"}", UUID.randomUUID());
+        HttpResponse<String> response = post(api, "/api/v1/accounts", "{\"currency\":\"USD\"}", UUID.randomUUID());
         return UUID.fromString(expect(response, 201).get("id").asString());
     }
 
     public UUID openAccountWith(String amount) {
         UUID account = openAccount();
-        expect(post(accounts, "/api/v1/accounts/" + account + "/demo-deposits",
+        expect(post(api, "/api/v1/accounts/" + account + "/demo-deposits",
                 "{\"amount\":\"" + amount + "\",\"currency\":\"USD\"}", UUID.randomUUID()), 200);
         return account;
     }
 
     public JsonNode account(UUID accountId) {
-        return expect(get(accounts, "/api/v1/accounts/" + accountId), 200);
+        return expect(get(api, "/api/v1/accounts/" + accountId), 200);
+    }
+
+    public HttpResponse<String> listAccounts() {
+        return get(api, "/api/v1/accounts");
     }
 
     public String balanceOf(UUID accountId) {
@@ -83,25 +85,25 @@ public final class Customer {
     }
 
     public List<JsonNode> entries(UUID accountId) {
-        return pages(accounts, "/api/v1/accounts/" + accountId + "/entries?limit=100");
+        return pages(api, "/api/v1/accounts/" + accountId + "/entries?limit=100");
     }
 
     public HttpResponse<String> transfer(UUID sourceAccountId, String destination, String amount, UUID idempotencyKey) {
         String body = "{\"sourceAccountId\":\"" + sourceAccountId + "\",\"destinationAccountNumber\":\"" + destination
                 + "\",\"amount\":\"" + amount + "\",\"currency\":\"USD\"}";
-        return post(transfers, "/api/v1/transfers", body, idempotencyKey);
+        return post(api, "/api/v1/transfers", body, idempotencyKey);
     }
 
     public HttpResponse<String> getTransfer(UUID transferId) {
-        return get(transfers, "/api/v1/transfers/" + transferId);
+        return get(api, "/api/v1/transfers/" + transferId);
     }
 
     public HttpResponse<String> getLocation(String location) {
-        return get(transfers, location);
+        return get(api, location);
     }
 
     public List<JsonNode> transfers(String query) {
-        return pages(transfers, "/api/v1/transfers?limit=100" + (query.isEmpty() ? "" : "&" + query));
+        return pages(api, "/api/v1/transfers?limit=100" + (query.isEmpty() ? "" : "&" + query));
     }
 
     public static JsonNode json(HttpResponse<String> response) {

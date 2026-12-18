@@ -41,6 +41,10 @@ Son configurables por variable de entorno. Estos son sus valores por defecto:
 | Importe por transferencia | Máximo 10.000,00 |
 | Longitud del concepto | Máximo 140 caracteres |
 | Retención de claves de idempotencia | 24 horas |
+| Primera consulta de conciliación | 5 s después del timeout de la red |
+| Límite de conciliación | 15 minutos |
+| Reintentos de un aviso por correo | Durante 24 horas |
+| Retención de avisos enviados | 30 días |
 
 ## Índice
 
@@ -50,14 +54,14 @@ Son configurables por variable de entorno. Estos son sus valores por defecto:
 | [UC-02](UC-02-deposito-de-demostracion.md) | Recibir un depósito de demostración | 1 | account | Implementado |
 | [UC-03](UC-03-consultar-cuentas-y-saldo.md) | Consultar cuentas y saldo | 1 | account | Implementado |
 | [UC-04](UC-04-consultar-extracto.md) | Consultar el extracto | 1 | account | Implementado |
-| [UC-05](UC-05-transferencia-interna.md) | Transferir a otra cuenta de NoviceBank | 2 | transfer, account | Especificado |
-| [UC-06](UC-06-consultar-transferencias.md) | Consultar transferencias | 2 | transfer | Especificado |
-| UC-07 | Transferir a otro banco | 4 | transfer, account, red externa | Pendiente |
-| UC-08 | Conciliar una transferencia sin confirmar | 4 | transfer, red externa | Pendiente |
-| UC-09 | Resolver una transferencia en revisión manual | 4 | transfer | Pendiente |
-| UC-10 | Consultar las notificaciones | 5 | notification | Pendiente |
+| [UC-05](UC-05-transferencia-interna.md) | Transferir a otra cuenta de NoviceBank | 2 | transfer, account | Implementado |
+| [UC-06](UC-06-consultar-transferencias.md) | Consultar transferencias | 2 | transfer | Implementado |
+| [UC-07](UC-07-transferencia-interbancaria.md) | Transferir a otro banco | 4 | transfer, account, red externa | Especificado |
+| [UC-08](UC-08-conciliar-transferencia.md) | Conciliar una transferencia sin confirmar | 4 | transfer, red externa | Especificado |
+| [UC-09](UC-09-resolver-revision-manual.md) | Resolver una transferencia en revisión manual | 4 | transfer, red externa | Especificado |
+| [UC-10](UC-10-avisos-por-correo.md) | Avisar por correo de las transferencias | 5 | notification, transfer | Especificado |
 
-Los casos de las fases 4 y 5 se especificarán al cerrar la fase 3, con lo aprendido hasta entonces.
+Los casos de las fases 4 y 5 se especificaron al cerrar la fase 3, con lo aprendido hasta entonces. Pasarán a `Implementado` al terminar su fase.
 
 ## Requisitos no funcionales comunes
 

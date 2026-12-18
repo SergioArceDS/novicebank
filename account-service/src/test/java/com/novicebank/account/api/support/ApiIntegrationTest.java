@@ -31,7 +31,8 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 
 @SpringBootTest(properties = {
         "novicebank.idempotency.in-progress-wait=2s",
-        "management.tracing.export.otlp.enabled=false"
+        "management.tracing.export.otlp.enabled=false",
+        "eureka.client.enabled=false"
 })
 @AutoConfigureMockMvc
 @AutoConfigureTracing

@@ -265,6 +265,7 @@ Escenario: CA-05.15 Número de destino enmascarado
 - Para evitar interbloqueos, account-service bloquea con `SELECT ... FOR UPDATE` ordenado por identificador.
 - El acuse del mensaje (commit del offset) se hace después de confirmar la transacción de la base de datos. Si el proceso cae entre ambos pasos, la entrega se repite y la inbox descarta el duplicado.
 - `transfer.events.v1` y su consumidor se incorporan en la fase 5, con `notification-service`.
+- La fase 4 añade a la petición el campo opcional `type` ([UC-07](UC-07-transferencia-interbancaria.md)). Sin él, la orden sigue siendo interna y este contrato no cambia.
 
 ## Seguridad del número de cuenta
 

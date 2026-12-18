@@ -58,7 +58,7 @@ class InternalTransferE2eIT extends E2eTest {
 
         String trace = ServiceLogs.traceIdOf(environment.transferService(), "Transfer " + id + " accepted as PENDING")
                 .orElseThrow();
-        assertThat(ServiceLogs.traceIdOf(environment.accountService(), "Internal transfer " + id + " posted"))
+        assertThat(ServiceLogs.traceIdOf(environment.accountServices(), "Internal transfer " + id + " posted"))
                 .contains(trace);
         await().atMost(TIMEOUT).until(() -> ServiceLogs.traceIdOf(environment.transferService(),
                 "Transfer " + id + " is now COMPLETED").isPresent());

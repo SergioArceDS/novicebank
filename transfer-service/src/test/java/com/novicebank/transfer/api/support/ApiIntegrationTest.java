@@ -1,6 +1,7 @@
 package com.novicebank.transfer.api.support;
 
 import com.novicebank.transfer.infrastructure.config.security.KeycloakRealmRoleConverter;
+import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.BeforeEach;
@@ -39,7 +40,8 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 @SpringBootTest(properties = {
         "novicebank.idempotency.in-progress-wait=2s",
         "novicebank.transfers.stuck-check-interval=200ms",
-        "management.tracing.export.otlp.enabled=false"
+        "management.tracing.export.otlp.enabled=false",
+        "eureka.client.enabled=false"
 })
 @AutoConfigureMockMvc
 @AutoConfigureTracing
@@ -53,6 +55,7 @@ public abstract class ApiIntegrationTest {
     protected static final String MASKED_DESTINATION = "********8559";
     protected static final Duration TIMEOUT = Duration.ofSeconds(30);
     protected static final Instant POSTED_AT = Instant.parse("2026-12-14T16:02:11.034Z");
+    protected static final String ACCOUNT_SERVICE_CIRCUIT = "accountService";
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -71,19 +74,24 @@ public abstract class ApiIntegrationTest {
     @Autowired
     private ConsumerFactory<String, String> consumers;
 
+    @Autowired
+    protected CircuitBreakerRegistry circuitBreakers;
+
     protected final AccountServiceStub accountService = AccountServiceStub.instance();
 
     private final Map<Consumer<String, String>, List<ConsumerRecord<String, String>>> received =
             new IdentityHashMap<>();
 
     @DynamicPropertySource
-    static void accountServiceUrl(DynamicPropertyRegistry registry) {
-        registry.add("novicebank.account-service.base-url", () -> AccountServiceStub.instance().baseUrl());
+    static void registerAccountServiceStub(DynamicPropertyRegistry registry) {
+        registry.add("spring.cloud.discovery.client.simple.instances.account-service[0].uri",
+                () -> AccountServiceStub.instance().baseUrl());
     }
 
     @BeforeEach
     void resetAccountService() {
         accountService.reset();
+        circuitBreakers.circuitBreaker(ACCOUNT_SERVICE_CIRCUIT).reset();
     }
 
     protected static String newCustomer() {

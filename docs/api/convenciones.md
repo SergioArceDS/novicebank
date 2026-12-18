@@ -8,9 +8,11 @@ Reglas comunes a todos los endpoints públicos de NoviceBank. Los casos de uso e
 |---|---|---|
 | api-gateway | 8080 | Fase 3 |
 | account-service | 8081 | Fase 1 |
+| account-service, segunda instancia | 8084 | Fase 3 |
 | transfer-service | 8082 | Fase 2 |
 | notification-service | 8083 | Fase 5 |
 | clearing-network-simulator | 8090 | Fase 4 |
+| Mailpit: SMTP y web | 1025 y 8025 | Fase 5 |
 | discovery-server (Eureka) | 8761 | Fase 3 |
 | Keycloak | 8180 | Fase 0 |
 | PostgreSQL | 5432 | Fase 0 |
@@ -19,7 +21,7 @@ Reglas comunes a todos los endpoints públicos de NoviceBank. Los casos de uso e
 | OpenTelemetry (gRPC y HTTP) | 4317 y 4318 | Fase 0 |
 | Kafka UI (perfil `tools`) | 8085 | Fase 0 |
 
-Todos los puertos se publican solo en `127.0.0.1`, para que no sean accesibles desde otros equipos de la red. Hasta la fase 3 se llama directamente a cada servicio. A partir de entonces, todo el tráfico externo entra por el gateway y los puertos de los servicios dejan de publicarse en el perfil completo de Docker Compose.
+Todos los puertos se publican solo en `127.0.0.1`, para que no sean accesibles desde otros equipos de la red. Desde la fase 3, todo el tráfico externo entra por el gateway, en el puerto 8080. Los puertos de los servicios siguen abiertos en local para depurar, y dejarán de publicarse cuando los servicios se ejecuten en Docker Compose.
 
 ## Rutas y versionado
 
@@ -55,7 +57,7 @@ Todos los puertos se publican solo en `127.0.0.1`, para que no sean accesibles d
 
 ## Cabecera `Idempotency-Key`
 
-Es obligatoria en los `POST` que ejecutan una orden: abrir cuenta, depósito de demostración y transferencia.
+Es obligatoria en los `POST` que ejecutan una orden: abrir cuenta, depósito de demostración, transferencia y, desde la fase 4, la resolución de una revisión manual.
 
 | Regla | Detalle |
 |---|---|
@@ -114,6 +116,7 @@ Todas las respuestas de error usan `Content-Type: application/problem+json`:
 | 422 | `IDEMPOTENCY_KEY_REUSED` | La clave ya se usó con otro contenido |
 | 500 | `INTERNAL_ERROR` | Error no previsto |
 | 503 | `SERVICE_UNAVAILABLE` | Una dependencia necesaria no responde |
+| 504 | `GATEWAY_TIMEOUT` | El servicio no respondió a tiempo al gateway. La orden pudo ejecutarse: hay que consultar el resultado o repetir con la misma `Idempotency-Key` |
 
 Cada caso de uso añade sus propios códigos de negocio, normalmente con `404` o `422`.
 

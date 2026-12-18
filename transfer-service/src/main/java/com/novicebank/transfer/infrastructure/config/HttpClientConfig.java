@@ -1,5 +1,6 @@
 package com.novicebank.transfer.infrastructure.config;
 
+import org.springframework.cloud.client.loadbalancer.BlockingLoadBalancerInterceptor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
@@ -11,7 +12,8 @@ import java.net.http.HttpClient;
 class HttpClientConfig {
 
     @Bean
-    RestClient accountServiceClient(RestClient.Builder builder, AccountServiceProperties properties) {
+    RestClient accountServiceRestClient(RestClient.Builder builder, AccountServiceProperties properties,
+                                    BlockingLoadBalancerInterceptor loadBalancer) {
         HttpClient httpClient = HttpClient.newBuilder()
                 .version(HttpClient.Version.HTTP_1_1)
                 .connectTimeout(properties.connectTimeout())
@@ -21,6 +23,7 @@ class HttpClientConfig {
         return builder
                 .baseUrl(properties.baseUrl().toString())
                 .requestFactory(requestFactory)
+                .requestInterceptor(loadBalancer)
                 .build();
     }
 }
