@@ -11,7 +11,7 @@
       "required": ["transferId", "commandType", "reason"],
       "properties": {
         "transferId": { "$ref": "envelope.schema.json#/$defs/uuid" },
-        "commandType": { "enum": ["PostInternalTransfer"] },
+        "commandType": { "enum": ["PostInternalTransfer", "ReserveFunds"] },
         "reason": { "$ref": "envelope.schema.json#/$defs/reason" }
       }
     }

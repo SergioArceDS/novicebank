@@ -134,6 +134,31 @@ class TransferEligibilityIT extends ApiIntegrationTest {
     }
 
     @Test
+    void rf07_17_grantsAnInterbankTransferCheckingOnlyTheSource() {
+        String alice = newCustomer();
+        UUID source = funded(alice, "USD");
+
+        assertThat(checkWithoutDestination(alice, source, "500.00", "USD"))
+                .hasStatusOk()
+                .bodyJson().isEqualTo("{\"eligible\":true}");
+    }
+
+    @Test
+    void rf07_17_appliesTheSourceRulesWithoutADestination() {
+        String alice = newCustomer();
+        UUID source = funded(alice, "USD");
+        UUID frozen = funded(alice, "USD");
+        jdbc.sql("UPDATE account SET status = 'FROZEN' WHERE id = :id").param("id", frozen).update();
+        UUID othersAccount = funded(newCustomer(), "USD");
+
+        assertThat(reasonOf(checkWithoutDestination(alice, source, "500.01", "USD"))).isEqualTo("INSUFFICIENT_FUNDS");
+        assertThat(reasonOf(checkWithoutDestination(alice, source, "1.00", "EUR"))).isEqualTo("CURRENCY_MISMATCH");
+        assertThat(reasonOf(checkWithoutDestination(alice, frozen, "1.00", "USD"))).isEqualTo("ACCOUNT_NOT_ACTIVE");
+        assertThat(reasonOf(checkWithoutDestination(alice, othersAccount, "1.00", "USD")))
+                .isEqualTo("SOURCE_ACCOUNT_NOT_FOUND");
+    }
+
+    @Test
     void requiresAuthentication() {
         assertThat(mvc.post().uri(CHECKS).contentType(MediaType.APPLICATION_JSON).content("{}")).hasStatus(401);
     }
@@ -145,6 +170,16 @@ class TransferEligibilityIT extends ApiIntegrationTest {
                 .content("""
                         {"sourceAccountId":"%s","destinationAccountNumber":"%s","amount":"%s","currency":"%s"}
                         """.formatted(source, destination, amount, currency))
+                .exchange();
+    }
+
+    private MvcTestResult checkWithoutDestination(String subject, UUID source, String amount, String currency) {
+        return mvc.post().uri(CHECKS)
+                .with(customer(subject))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"sourceAccountId":"%s","amount":"%s","currency":"%s"}
+                        """.formatted(source, amount, currency))
                 .exchange();
     }
 

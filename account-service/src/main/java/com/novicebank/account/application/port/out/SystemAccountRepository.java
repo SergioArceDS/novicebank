@@ -7,4 +7,6 @@ import java.util.Currency;
 public interface SystemAccountRepository {
 
     AccountId fundingAccountFor(Currency currency);
+
+    AccountId clearingAccountFor(Currency currency);
 }

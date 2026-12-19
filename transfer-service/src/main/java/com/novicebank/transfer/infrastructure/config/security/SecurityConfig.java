@@ -13,6 +13,7 @@ import org.springframework.security.web.SecurityFilterChain;
 class SecurityConfig {
 
     static final String CUSTOMER_ROLE = "CUSTOMER";
+    static final String OPERATOR_ROLE = "OPERATOR";
 
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, ProblemDetailsSecurityHandler problemHandler)
@@ -25,6 +26,7 @@ class SecurityConfig {
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info",
                                 "/actuator/circuitbreakers").permitAll()
+                        .requestMatchers("/api/*/manual-reviews/**").hasRole(OPERATOR_ROLE)
                         .requestMatchers("/api/**").hasRole(CUSTOMER_ROLE)
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(resourceServer -> resourceServer

@@ -3,8 +3,10 @@ package com.novicebank.transfer.infrastructure.in.web.error;
 import com.novicebank.transfer.application.exception.IdempotencyKeyReusedException;
 import com.novicebank.transfer.application.exception.IdempotencyRequestInProgressException;
 import com.novicebank.transfer.application.exception.InvalidRequestException;
+import com.novicebank.transfer.domain.shared.ConflictException;
 import com.novicebank.transfer.domain.shared.DomainException;
 import com.novicebank.transfer.domain.shared.ResourceNotFoundException;
+import com.novicebank.transfer.domain.transfer.ResolutionConflictsWithNetworkException;
 import com.novicebank.transfer.infrastructure.in.web.ApiHeaders;
 import com.novicebank.transfer.infrastructure.in.web.InvalidCursorException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -39,6 +41,7 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);
     private static final String VALIDATION_FAILED = "VALIDATION_FAILED";
     private static final String INVALID_FIELDS = "The request contains invalid fields.";
+    private static final String NETWORK_STATUS = "networkStatus";
 
     private final CurrentTrace currentTrace;
 
@@ -49,6 +52,19 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(ResourceNotFoundException.class)
     ResponseEntity<ProblemDetail> handleNotFound(ResourceNotFoundException exception, HttpServletRequest request) {
         return respond(request, HttpStatus.NOT_FOUND, exception.code(), exception.getMessage());
+    }
+
+    @ExceptionHandler(ConflictException.class)
+    ResponseEntity<ProblemDetail> handleConflict(ConflictException exception, HttpServletRequest request) {
+        return respond(request, HttpStatus.CONFLICT, exception.code(), exception.getMessage());
+    }
+
+    @ExceptionHandler(ResolutionConflictsWithNetworkException.class)
+    ResponseEntity<ProblemDetail> handleResolutionConflict(ResolutionConflictsWithNetworkException exception,
+                                                           HttpServletRequest request) {
+        ProblemDetail problem = Problems.of(HttpStatus.CONFLICT, exception.code(), exception.getMessage());
+        problem.setProperty(NETWORK_STATUS, exception.networkStatus());
+        return respond(request, problem);
     }
 
     @ExceptionHandler(DomainException.class)

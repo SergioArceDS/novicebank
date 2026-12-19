@@ -1,6 +1,6 @@
 # NoviceBank: diseño y arquitectura
 
-Estado: **v0.6**, 18 de diciembre de 2026. Las fases 1 a 3 están implementadas: cuentas en account-service, transferencias internas entre account-service y transfer-service, y el borde, con api-gateway, discovery-server y dos instancias de account-service. Las decisiones de base están confirmadas en la [sección 12](#12-decisiones-confirmadas).
+Estado: **v0.7**, 18 de diciembre de 2026. Las fases 1 a 4 están implementadas: cuentas en account-service, transferencias internas entre account-service y transfer-service, el borde, con api-gateway, discovery-server y dos instancias de account-service, y las transferencias interbancarias contra clearing-network-simulator, con conciliación y revisión manual. Las decisiones de base están confirmadas en la [sección 12](#12-decisiones-confirmadas).
 
 | Documento | Contenido |
 |---|---|
@@ -190,7 +190,9 @@ sequenceDiagram
 **Un timeout no es un rechazo.** La red pudo haber procesado el pago y haberse perdido la respuesta. Si liberásemos los fondos, el cliente tendría el dinero de vuelta y el destinatario también lo habría recibido. Solo se compensa ante un rechazo explícito.
 
 - Si la red responde que no conoce la referencia, se reenvía con la **misma** referencia. Es seguro porque la red es idempotente.
+- Si la red contesta `202 PROCESSING` al envío, se trata como un timeout: la transferencia pasa a `CONFIRMATION_UNKNOWN` y la conciliación pregunta hasta tener una respuesta definitiva.
 - Si se agota el plazo de conciliación, la transferencia pasa a `MANUAL_REVIEW` con los fondos aún reservados.
+- **Revisión manual:** un operador confirma o descarta la transferencia con una nota obligatoria. Antes de aplicar la decisión se vuelve a consultar a la red, y si su respuesta definitiva la contradice se rechaza con `409`. Cada intento, aceptado o no, queda en una tabla de auditoría ([ADR 0025](adr/0025-auditoria-de-la-resolucion-manual.md)).
 - La llamada a la red ocurre fuera de cualquier transacción de base de datos, para no retener conexiones mientras se espera a un tercero.
 
 ### 5.3 Estados de la transferencia
@@ -239,10 +241,14 @@ Cada servicio tiene su propia base de datos PostgreSQL y su usuario. En local co
 
 ### transfer-service
 
-`transfer`, `idempotency_record`, `inbox_message` y `outbox_message`.
+`transfer`, `idempotency_record`, `inbox_message`, `outbox_message` y, desde la fase 4, `payment_instruction` y `manual_review_audit_event`.
 
 - **La transferencia guarda el destino enmascarado** (`destination_account_number_masked`), nunca el número completo ([ADR 0015](adr/0015-exposicion-minima-del-numero-de-cuenta.md)).
-- **Restricciones de estado en la base de datos:** `completed_at` existe si y solo si la transferencia está en un estado final, y `rejection_reason` si y solo si está `REJECTED`.
+- **El número externo completo de una interbancaria** vive en `payment_instruction` solo mientras el pago está en curso, y se borra cuando la red da una respuesta definitiva ([ADR 0024](adr/0024-instruccion-de-pago-interbancario.md)). La fila guarda también el `traceparent` de la petición original, para que el despacho y la conciliación continúen la misma traza.
+- **Restricciones de estado en la base de datos:** `completed_at` existe si y solo si la transferencia está en un estado final, y `rejection_reason` si y solo si está `RELEASING` o `REJECTED`. Una interna solo puede estar en `PENDING`, `COMPLETED` o `REJECTED`, y el código de banco destino existe si y solo si es interbancaria y no es el de NoviceBank.
+- **`status_changed_at`** guarda cuándo cambió el estado por última vez. El vigilante de transferencias atascadas mide con él el tiempo en el estado actual, no desde la creación.
+- **Despacho y conciliación de la interbancaria:** `next_network_attempt_at` marca cuándo toca el siguiente envío (`FUNDS_RESERVED`) o la siguiente consulta (`CONFIRMATION_UNKNOWN`), y existe solo en esos dos estados. El despachador y el conciliador la usan también como plazo de reclamo con `FOR UPDATE SKIP LOCKED`. `reconciliation_deadline`, `network_queries`, `last_network_query_at` y `last_network_answer` guardan la conciliación y se conservan para la revisión manual (UC-09).
+- **Resolución manual:** `resolved_by`, `resolution_decision`, `resolution_note` y `resolved_at` guardan la decisión del operador. Una restricción `CHECK` exige que existan todas o ninguna, solo en interbancarias y coherentes con el estado (`CONFIRM` con `CAPTURING` o `COMPLETED`, `DISCARD` con `RELEASING` o `REJECTED`). `manual_review_audit_event` registra cada intento de resolución sin clave foránea ni purga, y nunca guarda la nota ([ADR 0025](adr/0025-auditoria-de-la-resolucion-manual.md)).
 - **La validación previa ocurre fuera de la transacción**, para no retener una conexión a la base de datos mientras se espera a account-service.
 
 ### Dinero
@@ -259,7 +265,7 @@ Hay tres lugares donde una orden puede repetirse y cada uno necesita su propia p
 | Kafka entrega dos veces | Tabla inbox, en la misma transacción que el cambio de negocio |
 | Repetimos la llamada a la red externa | `transferId` como referencia única en el tercero |
 
-La cabecera `Idempotency-Key` es obligatoria en todos los `POST` que ejecutan una orden (abrir cuenta, depósito y transferencia). Su contrato completo está en [`api/convenciones.md`](api/convenciones.md#cabecera-idempotency-key). La implementación, en una sola transacción con la operación, está en el [ADR 0012](adr/0012-idempotencia-en-la-capa-de-aplicacion.md).
+La cabecera `Idempotency-Key` es obligatoria en todos los `POST` que ejecutan una orden (abrir cuenta, depósito, transferencia y resolución de una revisión manual). Su ámbito es el `sub` de quien llama, sea cliente u operador. Su contrato completo está en [`api/convenciones.md`](api/convenciones.md#cabecera-idempotency-key). La implementación, en una sola transacción con la operación, está en el [ADR 0012](adr/0012-idempotencia-en-la-capa-de-aplicacion.md).
 
 La garantía la da una restricción única en la base de datos. Consultar primero e insertar después dejaría una ventana en la que dos peticiones simultáneas pasan a la vez.
 
@@ -272,7 +278,7 @@ El resultado es entrega **al menos una vez** con **efecto único**. No se afirma
 | Llamada | Timeout de respuesta | Reintentos | Circuit breaker | Al fallar |
 |---|---|---|---|---|
 | transfer → account (consulta) | 1 s | 1, en otra instancia | Sí, por fuera del reintento | Se acepta como `PENDING` |
-| transfer → red externa (envío) | 3 s | 2, misma referencia | Sí, más bulkhead | Timeout: `CONFIRMATION_UNKNOWN`. Circuito abierto: sigue en `FUNDS_RESERVED` y se reintenta luego |
+| transfer → red externa (envío) | 3 s | 2, misma referencia, solo con conexión rechazada, timeout de conexión o `5xx` | Sí, más bulkhead | Timeout: `CONFIRMATION_UNKNOWN`. Circuito abierto: sigue en `FUNDS_RESERVED` y se reintenta luego |
 | transfer → red externa (conciliación) | 2 s | Los de la propia conciliación | Sí | Siguiente ciclo |
 | gateway → servicios | 5 s | 1, solo `GET` con conexión rechazada | No | Timeout: `504`. Sin instancia o conexión rechazada: `503` |
 
@@ -299,7 +305,7 @@ Medido en la fase 3 con una de las dos instancias de account-service terminada d
 - **Cada servicio es un resource server** y valida firma, emisor, audiencia y expiración. El gateway también valida, pero no es la única barrera.
 - **El gateway limpia la entrada:** elimina las cabeceras de identidad que envíe el cliente, sustituye las `X-Forwarded-*` por los valores reales de la conexión, no expone la validación previa ni el Actuator salvo `health` e `info`, y mantiene CORS cerrado salvo los orígenes configurados ([ADR 0019](adr/0019-responsabilidades-del-gateway-en-el-borde.md)).
 - **Autorización por propietario** dentro del servicio: pedir una cuenta ajena devuelve `404`, para no revelar que existe.
-- **Roles:** `CUSTOMER` opera sus cuentas y `OPERATOR` resuelve las transferencias en `MANUAL_REVIEW`.
+- **Roles:** `CUSTOMER` opera sus cuentas y `OPERATOR` resuelve las transferencias en `MANUAL_REVIEW`. Los roles los comprueba cada servicio: en transfer-service, `/api/*/manual-reviews/**` exige `OPERATOR` y el resto de la API exige `CUSTOMER`, así que un operador tampoco puede consultar las transferencias de los clientes.
 - **Cuentas de servicio:** `notification-service` consulta los correos de los clientes en Keycloak con *client credentials* y solo el rol `view-users`. Los correos nunca viajan por Kafka ni aparecen en logs ([ADR 0022](adr/0022-avisos-por-correo-con-mailpit.md)).
 - **Validación previa:** `transfer-service` reenvía el token del usuario, así `account-service` aplica sus propias reglas. De la cuenta destino solo se informa si puede recibir: una cuenta congelada o cerrada se presenta igual que una inexistente.
 - **Número de cuenta con exposición mínima:** nunca en URLs ni completo en logs o trazas, y enmascarado en toda respuesta que no sea la de las cuentas del propio cliente ([ADR 0015](adr/0015-exposicion-minima-del-numero-de-cuenta.md)).
@@ -322,7 +328,7 @@ novicebank/
 ├── account-service/
 ├── transfer-service/
 ├── notification-service/      (fase 5)
-├── clearing-network-simulator/ (fase 4)
+├── clearing-network-simulator/ red interbancaria simulada
 └── e2e-tests/                 pruebas de punta a punta con los jars empaquetados
 ```
 
@@ -364,7 +370,7 @@ com.novicebank.transfer
 | Correo | `spring-boot-starter-mail`, con Mailpit en local |
 | API | springdoc-openapi 3.3.0 |
 | Observabilidad | OpenTelemetry, Micrometer, Grafana con Prometheus, Loki y Tempo |
-| Pruebas | JUnit, Testcontainers, WireMock, ArchUnit |
+| Pruebas | JUnit, Testcontainers, ArchUnit |
 
 - **Gateway Web MVC y no WebFlux:** todo el proyecto queda con un único modelo de programación bloqueante, más fácil de aprender y depurar. Los virtual threads cubren la concurrencia que se necesita aquí.
 - **Sin Config Server:** con pocos servicios, las variables de entorno bastan y se evita otra pieza que debe estar viva al arrancar.
@@ -373,16 +379,17 @@ com.novicebank.transfer
 ### Pruebas
 
 - **Dominio:** unitarias, sin Spring. Son la mayoría.
-- **Adaptadores:** PostgreSQL y Kafka reales con Testcontainers; la red externa con WireMock.
+- **Adaptadores:** PostgreSQL y Kafka reales con Testcontainers; la red externa con un stub sobre el `HttpServer` del JDK.
 - **Gateway:** contra servidores HTTP reales que hacen de servicios y con tokens firmados en la propia prueba. Cubren rutas, autenticación, cabeceras, CORS, timeouts, caída de instancias y el reintento.
 - **Contratos:** cada servicio valida contra los JSON Schema de `contracts/` los mensajes que publica y los que recibe en sus pruebas ([ADR 0017](adr/0017-contratos-de-mensajes-y-pruebas-de-punta-a-punta.md)).
-- **Extremo a extremo:** pocas, sobre los flujos de la sección 5. El módulo `e2e-tests` ejecuta los jars empaquetados contra PostgreSQL, Kafka y Keycloak en Testcontainers: discovery-server, dos instancias de account-service, transfer-service y el gateway, por el que entran todas las peticiones. Puede detener un servicio o pausar Kafka para provocar fallos.
+- **Extremo a extremo:** pocas, sobre los flujos de la sección 5. El módulo `e2e-tests` ejecuta los jars empaquetados contra PostgreSQL, Kafka y Keycloak en Testcontainers: discovery-server, dos instancias de account-service, transfer-service, el gateway, por el que entran todas las peticiones, y el simulador de la red de compensación. Puede detener un servicio, pausar Kafka o provocar caídas y fallos aleatorios en la red.
 - **Las que demuestran el diseño:**
   - 1.000 transferencias concurrentes cruzadas terminan con suma cero y ningún saldo negativo (fase 2, `e2e-tests`).
   - 50 peticiones simultáneas con la misma clave crean una sola transferencia (fase 2, `e2e-tests`).
   - Con `account-service` detenido, una transferencia aceptada se completa cuando vuelve (fase 2, `e2e-tests`).
   - Con una instancia de `account-service` muerta y aún anunciada en Eureka, todas las consultas por el gateway responden y las validaciones previas reciben su respuesta real, con el circuito cerrado (fase 3, `e2e-tests`).
-  - Si la red procesa el pago y pierde la respuesta, la conciliación lo completa sin duplicarlo (fase 4).
+  - Si la red procesa el pago y pierde la respuesta, la conciliación lo completa sin duplicarlo (fase 4, `e2e-tests`).
+  - Con la red fallando, demorándose y perdiendo respuestas al azar, 200 transferencias interbancarias terminan con un único pago aceptado cada una, suma cero en los asientos y ningún saldo disponible negativo (fase 4, `e2e-tests`).
 
 ### Fases
 

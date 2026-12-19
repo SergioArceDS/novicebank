@@ -18,6 +18,9 @@ class LedgerEventReader {
 
     static final String INTERNAL_TRANSFER_POSTED = "InternalTransferPosted";
     static final String LEDGER_COMMAND_REJECTED = "LedgerCommandRejected";
+    static final String FUNDS_RESERVED = "FundsReserved";
+    static final String FUNDS_CAPTURED = "FundsCaptured";
+    static final String FUNDS_RELEASED = "FundsReleased";
 
     private final JsonMapper jsonMapper;
 
@@ -36,8 +39,15 @@ class LedgerEventReader {
         JsonNode payload = envelope.path("payload");
         TransferId transferId = new TransferId(uuid(payload, "transferId"));
         return switch (type) {
-            case INTERNAL_TRANSFER_POSTED -> LedgerOutcome.posted(messageId, transferId, occurredAt);
+            case INTERNAL_TRANSFER_POSTED -> LedgerOutcome.of(messageId, LedgerOutcome.Kind.POSTED, transferId,
+                    occurredAt);
             case LEDGER_COMMAND_REJECTED -> LedgerOutcome.rejected(messageId, transferId, reason(payload),
+                    occurredAt);
+            case FUNDS_RESERVED -> LedgerOutcome.of(messageId, LedgerOutcome.Kind.FUNDS_RESERVED, transferId,
+                    occurredAt);
+            case FUNDS_CAPTURED -> LedgerOutcome.of(messageId, LedgerOutcome.Kind.FUNDS_CAPTURED, transferId,
+                    occurredAt);
+            case FUNDS_RELEASED -> LedgerOutcome.of(messageId, LedgerOutcome.Kind.FUNDS_RELEASED, transferId,
                     occurredAt);
             default -> throw new MalformedMessageException("Unsupported event type " + type);
         };

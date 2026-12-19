@@ -3,6 +3,7 @@ package com.novicebank.transfer.api;
 import com.novicebank.transfer.api.support.ApiIntegrationTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 import tools.jackson.databind.JsonNode;
@@ -65,6 +66,43 @@ class TransferQueriesIT extends ApiIntegrationTest {
         JsonNode transfer = body(result);
         assertThat(transfer.get("status").asString()).isEqualTo("PENDING");
         assertThat(transfer.has("completedAt")).isFalse();
+    }
+
+    @Test
+    void uc07_returnsAnInterbankTransferWithItsBankAndTheMaskedNumber() {
+        String alice = newCustomer();
+        UUID id = createInterbankTransfer(alice, UUID.randomUUID(), "250.00");
+
+        MvcTestResult result = get(alice, TRANSFERS + "/" + id);
+
+        assertThat(result).hasStatus(200).hasHeader("Retry-After", "1");
+        JsonNode transfer = body(result);
+        assertThat(transfer.get("type").asString()).isEqualTo("INTERBANK");
+        assertThat(transfer.get("destinationBankCode").asString()).isEqualTo(BANK_CODE);
+        assertThat(transfer.get("destinationAccountNumber").asString()).isEqualTo(MASKED_EXTERNAL_DESTINATION);
+        assertThat(result).bodyText().doesNotContain(EXTERNAL_DESTINATION);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"FUNDS_RESERVED, 1", "CAPTURING, 1", "RELEASING, 1", "CONFIRMATION_UNKNOWN, 10"})
+    void uc07_asksTheClientToRetryWhileTheSagaIsInProgress(String status, String retryAfter) {
+        String alice = newCustomer();
+        UUID id = createInterbankTransfer(alice, UUID.randomUUID(), "250.00");
+        forceStatus(id, status, status.equals("RELEASING") ? "BENEFICIARY_ACCOUNT_NOT_FOUND" : null);
+
+        assertThat(get(alice, TRANSFERS + "/" + id)).hasStatus(200).hasHeader("Retry-After", retryAfter)
+                .bodyJson().extractingPath("$.status").isEqualTo(status);
+    }
+
+    @Test
+    void uc07_doesNotAskToRetryATransferThatWaitsForAnOperator() {
+        String alice = newCustomer();
+        UUID id = createInterbankTransfer(alice, UUID.randomUUID(), "250.00");
+        forceStatus(id, "MANUAL_REVIEW", null);
+
+        assertThat(get(alice, TRANSFERS + "/" + id)).hasStatus(200).doesNotContainHeader("Retry-After");
+        assertThat(get(alice, TRANSFERS + "?status=MANUAL_REVIEW")).hasStatus(200)
+                .bodyJson().extractingPath("$.items[0].id").isEqualTo(id.toString());
     }
 
     @Test

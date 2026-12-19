@@ -64,6 +64,26 @@ class RoutingIT extends GatewayIntegrationTest {
     }
 
     @Test
+    void routesManualReviewRequestsToTransferService() {
+        String path = "/api/v1/manual-reviews/" + UUID.randomUUID() + "/resolution";
+        String body = "{\"decision\":\"DISCARD\",\"note\":\"ACME never credited it.\"}";
+
+        HttpResponse<String> list = send(authorized("/api/v1/manual-reviews?limit=20"));
+        TRANSFER_SERVICE.respond(202, Map.of("Content-Type", "application/json"), "{\"status\":\"RELEASING\"}");
+        HttpResponse<String> resolution = send(authorized(path)
+                .header("Content-Type", "application/json")
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .POST(BodyPublishers.ofString(body)));
+
+        assertThat(list.statusCode()).isEqualTo(200);
+        assertThat(resolution.statusCode()).isEqualTo(202);
+        assertThat(TRANSFER_SERVICE.requests()).extracting(RecordedRequest::pathAndQuery)
+                .containsExactly("/api/v1/manual-reviews?limit=20", path);
+        assertThat(TRANSFER_SERVICE.requests().getLast().body()).isEqualTo(body);
+        assertThat(ACCOUNT_SERVICE.requests()).isEmpty();
+    }
+
+    @Test
     void returnsServiceErrorsUnchanged() {
         String problem = "{\"status\":422,\"code\":\"INSUFFICIENT_FUNDS\"}";
         TRANSFER_SERVICE.respond(422, Map.of("Content-Type", "application/problem+json"), problem);

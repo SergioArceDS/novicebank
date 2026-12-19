@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FundsReserved v1",
+  "description": "Topic ledger.events.v1, key transferId. The hold is active and the available balance already excludes it.",
+  "allOf": [{ "$ref": "envelope.schema.json" }],
+  "properties": {
+    "type": { "const": "FundsReserved" },
+    "schemaVersion": { "const": 1 },
+    "payload": {
+      "type": "object",
+      "required": ["transferId", "holdId", "sourceAccountId", "amount", "currency", "reservedAt"],
+      "properties": {
+        "transferId": { "$ref": "envelope.schema.json#/$defs/uuid" },
+        "holdId": { "$ref": "envelope.schema.json#/$defs/uuid" },
+        "sourceAccountId": { "$ref": "envelope.schema.json#/$defs/uuid" },
+        "amount": { "$ref": "envelope.schema.json#/$defs/amount" },
+        "currency": { "$ref": "envelope.schema.json#/$defs/currency" },
+        "reservedAt": { "$ref": "envelope.schema.json#/$defs/instant" }
+      }
+    }
+  }
+}

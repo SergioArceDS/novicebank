@@ -3,6 +3,7 @@ package com.novicebank.transfer.infrastructure.out.http;
 import com.novicebank.transfer.application.port.out.EligibilityRequest;
 import com.novicebank.transfer.application.port.out.EligibilityResult;
 import com.novicebank.transfer.application.port.out.TransferEligibilityChecker;
+import com.novicebank.transfer.domain.transfer.AccountNumber;
 import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -35,8 +36,10 @@ class HttpTransferEligibilityChecker implements TransferEligibilityChecker {
 
     @Override
     public EligibilityResult check(EligibilityRequest request) {
+        AccountNumber destination = request.destinationAccountNumber();
         EligibilityCheckBody body = new EligibilityCheckBody(request.sourceAccountId().toString(),
-                request.destinationAccountNumber().value(), request.amount().toPlainString(), request.currency());
+                destination == null ? null : destination.value(), request.amount().toPlainString(),
+                request.currency());
         try {
             return interpret(accountService.checkEligibility(body));
         } catch (CallNotPermittedException e) {

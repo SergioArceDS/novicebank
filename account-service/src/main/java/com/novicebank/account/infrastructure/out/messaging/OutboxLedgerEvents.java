@@ -1,5 +1,8 @@
 package com.novicebank.account.infrastructure.out.messaging;
 
+import com.novicebank.account.application.port.out.FundsCapturedEvent;
+import com.novicebank.account.application.port.out.FundsReleasedEvent;
+import com.novicebank.account.application.port.out.FundsReservedEvent;
 import com.novicebank.account.application.port.out.InternalTransferPostedEvent;
 import com.novicebank.account.application.port.out.LedgerCommandRejectedEvent;
 import com.novicebank.account.application.port.out.LedgerEvents;
@@ -20,6 +23,9 @@ import java.util.UUID;
 class OutboxLedgerEvents implements LedgerEvents {
 
     static final String INTERNAL_TRANSFER_POSTED = "InternalTransferPosted";
+    static final String FUNDS_RESERVED = "FundsReserved";
+    static final String FUNDS_CAPTURED = "FundsCaptured";
+    static final String FUNDS_RELEASED = "FundsReleased";
     static final String LEDGER_COMMAND_REJECTED = "LedgerCommandRejected";
     static final int SCHEMA_VERSION = 1;
 
@@ -42,6 +48,24 @@ class OutboxLedgerEvents implements LedgerEvents {
     @Transactional(propagation = Propagation.MANDATORY)
     public void internalTransferPosted(InternalTransferPostedEvent event) {
         enqueue(event.transferId(), INTERNAL_TRANSFER_POSTED, event);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void fundsReserved(FundsReservedEvent event) {
+        enqueue(event.transferId(), FUNDS_RESERVED, event);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void fundsCaptured(FundsCapturedEvent event) {
+        enqueue(event.transferId(), FUNDS_CAPTURED, event);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void fundsReleased(FundsReleasedEvent event) {
+        enqueue(event.transferId(), FUNDS_RELEASED, event);
     }
 
     @Override

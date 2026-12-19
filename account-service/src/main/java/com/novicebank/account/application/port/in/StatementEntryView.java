@@ -15,6 +15,7 @@ public record StatementEntryView(
         String balanceAfter,
         String description,
         @Nullable String counterpartyAccountNumber,
+        @Nullable String counterpartyBankCode,
         @Nullable UUID transferId,
         Instant postedAt) {
 }

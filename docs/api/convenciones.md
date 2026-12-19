@@ -122,7 +122,7 @@ Cada caso de uso añade sus propios códigos de negocio, normalmente con `404` o
 
 ## Paginación por cursor
 
-Se usa en listados que crecen sin límite: el extracto y el historial de transferencias.
+Se usa en listados que crecen sin límite: el extracto, el historial de transferencias y, desde la fase 4, la lista de revisión manual.
 
 ```text
 GET /api/v1/accounts/{accountId}/entries?limit=20&cursor=eyJzIjoxMjB9

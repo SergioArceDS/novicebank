@@ -78,6 +78,30 @@ public final class Account {
         return new AccountPosting(lastSequence, balance);
     }
 
+    public void placeHold(Money amount) {
+        if (!amount.isPositive()) {
+            throw new IllegalArgumentException("A hold must be positive");
+        }
+        if (status != AccountStatus.ACTIVE) {
+            throw new AccountNotActiveException(status);
+        }
+        if (amount.isGreaterThan(availableBalance())) {
+            throw new IllegalStateException("A hold cannot exceed the available balance");
+        }
+        heldBalance = heldBalance.plus(amount);
+    }
+
+    public AccountPosting captureHold(Money amount) {
+        reduceHeldBalance(amount);
+        balance = balance.minus(amount);
+        lastSequence++;
+        return new AccountPosting(lastSequence, balance);
+    }
+
+    public void releaseHold(Money amount) {
+        reduceHeldBalance(amount);
+    }
+
     public Money availableBalance() {
         return balance.minus(heldBalance);
     }
@@ -116,6 +140,16 @@ public final class Account {
 
     public long lastSequence() {
         return lastSequence;
+    }
+
+    private void reduceHeldBalance(Money amount) {
+        if (!amount.isPositive()) {
+            throw new IllegalArgumentException("A held amount must be positive");
+        }
+        if (amount.isGreaterThan(heldBalance)) {
+            throw new IllegalStateException("Cannot settle more than the held balance");
+        }
+        heldBalance = heldBalance.minus(amount);
     }
 
     private Money requireCurrency(Money money) {

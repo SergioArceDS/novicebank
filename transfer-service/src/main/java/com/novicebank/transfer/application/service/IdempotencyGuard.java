@@ -61,7 +61,7 @@ class IdempotencyGuard {
     }
 
     private IdempotencyClaim claimFor(IdempotentOperation operation, IdempotentCommand command) {
-        return new IdempotencyClaim(command.owner(), operation.name(), command.idempotencyKey(),
+        return new IdempotencyClaim(command.ownerId(), operation.name(), command.idempotencyKey(),
                 sha256(operation.name() + "|" + command.fingerprint()), clock.instant());
     }
 

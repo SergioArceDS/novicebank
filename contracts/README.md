@@ -8,6 +8,12 @@ JSON Schema (draft 2020-12) de los mensajes de Kafka. Son la fuente de verdad de
 | [`kafka/post-internal-transfer.v1.schema.json`](kafka/post-internal-transfer.v1.schema.json) | `PostInternalTransfer` v1 | `ledger.commands.v1` |
 | [`kafka/internal-transfer-posted.v1.schema.json`](kafka/internal-transfer-posted.v1.schema.json) | `InternalTransferPosted` v1 | `ledger.events.v1` |
 | [`kafka/ledger-command-rejected.v1.schema.json`](kafka/ledger-command-rejected.v1.schema.json) | `LedgerCommandRejected` v1 | `ledger.events.v1` |
+| [`kafka/reserve-funds.v1.schema.json`](kafka/reserve-funds.v1.schema.json) | `ReserveFunds` v1 | `ledger.commands.v1` |
+| [`kafka/funds-reserved.v1.schema.json`](kafka/funds-reserved.v1.schema.json) | `FundsReserved` v1 | `ledger.events.v1` |
+| [`kafka/capture-funds.v1.schema.json`](kafka/capture-funds.v1.schema.json) | `CaptureFunds` v1 | `ledger.commands.v1` |
+| [`kafka/funds-captured.v1.schema.json`](kafka/funds-captured.v1.schema.json) | `FundsCaptured` v1 | `ledger.events.v1` |
+| [`kafka/release-funds.v1.schema.json`](kafka/release-funds.v1.schema.json) | `ReleaseFunds` v1 | `ledger.commands.v1` |
+| [`kafka/funds-released.v1.schema.json`](kafka/funds-released.v1.schema.json) | `FundsReleased` v1 | `ledger.events.v1` |
 
 - Cada versión incompatible de un mensaje tiene su propio archivo (`.v2.schema.json`), y los consumidores admiten ambas durante la transición.
 - Los schemas admiten campos adicionales, porque añadir un campo opcional es un cambio compatible y los consumidores ignoran los que no conocen.

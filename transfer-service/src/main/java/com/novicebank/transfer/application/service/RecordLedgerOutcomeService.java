@@ -3,8 +3,10 @@ package com.novicebank.transfer.application.service;
 import com.novicebank.transfer.application.port.in.LedgerOutcome;
 import com.novicebank.transfer.application.port.in.RecordLedgerOutcomeUseCase;
 import com.novicebank.transfer.application.port.out.Inbox;
+import com.novicebank.transfer.application.port.out.PaymentInstructionRepository;
 import com.novicebank.transfer.application.port.out.TransferRepository;
 import com.novicebank.transfer.domain.transfer.Transfer;
+import com.novicebank.transfer.domain.transfer.TransferType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -21,11 +23,14 @@ class RecordLedgerOutcomeService implements RecordLedgerOutcomeUseCase {
 
     private final Inbox inbox;
     private final TransferRepository transfers;
+    private final PaymentInstructionRepository paymentInstructions;
     private final Clock clock;
 
-    RecordLedgerOutcomeService(Inbox inbox, TransferRepository transfers, Clock clock) {
+    RecordLedgerOutcomeService(Inbox inbox, TransferRepository transfers,
+                               PaymentInstructionRepository paymentInstructions, Clock clock) {
         this.inbox = inbox;
         this.transfers = transfers;
+        this.paymentInstructions = paymentInstructions;
         this.clock = clock;
     }
 
@@ -43,18 +48,27 @@ class RecordLedgerOutcomeService implements RecordLedgerOutcomeUseCase {
             return;
         }
         Transfer transfer = found.get();
-        boolean applied = switch (outcome.kind()) {
-            case POSTED -> transfer.complete(outcome.occurredAt());
-            case REJECTED -> transfer.reject(Objects.requireNonNull(outcome.rejectionReason()),
-                    outcome.occurredAt());
-        };
-        if (!applied) {
-            log.info("Ignored a {} outcome for transfer {}, which is already {}", outcome.kind(),
+        if (!apply(outcome, transfer)) {
+            log.info("Ignored a {} outcome for {} transfer {}, which is {}", outcome.kind(), transfer.type(),
                     transfer.id().value(), transfer.status());
             return;
         }
         transfers.update(transfer);
+        if (outcome.kind() == LedgerOutcome.Kind.REJECTED && transfer.type() == TransferType.INTERBANK) {
+            paymentInstructions.deleteByTransferId(transfer.id());
+        }
         AfterCommit.run(() -> log.info("Transfer {} is now {}{}", transfer.id().value(), transfer.status(),
                 transfer.rejectionReason() == null ? "" : " (" + transfer.rejectionReason() + ")"));
+    }
+
+    private boolean apply(LedgerOutcome outcome, Transfer transfer) {
+        return switch (outcome.kind()) {
+            case POSTED -> transfer.markPosted(outcome.occurredAt());
+            case REJECTED -> transfer.reject(Objects.requireNonNull(outcome.rejectionReason()),
+                    outcome.occurredAt());
+            case FUNDS_RESERVED -> transfer.markFundsReserved(outcome.occurredAt(), clock.instant());
+            case FUNDS_CAPTURED -> transfer.markFundsCaptured(outcome.occurredAt());
+            case FUNDS_RELEASED -> transfer.markFundsReleased(outcome.occurredAt());
+        };
     }
 }

@@ -26,7 +26,8 @@ class JdbcStatementReader implements StatementReader {
 
     private static final String SELECT_ENTRIES = """
             SELECT e.id, e.sequence, e.type, e.direction, e.amount, e.currency, e.balance_after,
-                   t.description, e.counterparty_account_number, t.transfer_id, e.posted_at
+                   t.description, e.counterparty_account_number, e.counterparty_bank_code, t.transfer_id,
+                   e.posted_at
             FROM ledger_entry e
             JOIN ledger_transaction t ON t.id = e.transaction_id
             WHERE e.account_id = :accountId
@@ -68,6 +69,7 @@ class JdbcStatementReader implements StatementReader {
     private static StatementEntryView toView(ResultSet resultSet) throws SQLException {
         Currency currency = Currency.getInstance(resultSet.getString("currency"));
         String counterparty = resultSet.getString("counterparty_account_number");
+        String counterpartyBank = resultSet.getString("counterparty_bank_code");
         return new StatementEntryView(
                 resultSet.getObject("id", UUID.class),
                 resultSet.getLong("sequence"),
@@ -77,9 +79,17 @@ class JdbcStatementReader implements StatementReader {
                 currency.getCurrencyCode(),
                 format(resultSet.getBigDecimal("balance_after"), currency),
                 resultSet.getString("description"),
-                counterparty == null ? null : new AccountNumber(counterparty).masked(),
+                maskedCounterparty(counterparty, counterpartyBank),
+                counterpartyBank,
                 resultSet.getObject("transfer_id", UUID.class),
                 resultSet.getObject("posted_at", OffsetDateTime.class).toInstant());
+    }
+
+    private static @Nullable String maskedCounterparty(@Nullable String number, @Nullable String bankCode) {
+        if (number == null) {
+            return null;
+        }
+        return bankCode == null ? new AccountNumber(number).masked() : number;
     }
 
     private static String format(BigDecimal amount, Currency currency) {

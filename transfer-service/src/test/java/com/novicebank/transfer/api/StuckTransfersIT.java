@@ -30,20 +30,58 @@ class StuckTransfersIT extends ApiIntegrationTest {
         clock.advance(STUCK_AFTER.plusMinutes(1));
         UUID fresh = createTransfer(newCustomer(), UUID.randomUUID(), "10.00");
 
-        long stuck = jdbc.sql("SELECT count(*) FROM transfer WHERE status = 'PENDING' AND created_at < :threshold")
-                .param("threshold", OffsetDateTime.ofInstant(clock.peek().minus(STUCK_AFTER), ZoneOffset.UTC))
-                .query(Long.class).single();
-        long freshCounted = jdbc.sql("SELECT count(*) FROM transfer WHERE id = :id AND created_at < :threshold")
-                .param("id", fresh)
-                .param("threshold", OffsetDateTime.ofInstant(clock.peek().minus(STUCK_AFTER), ZoneOffset.UTC))
-                .query(Long.class).single();
+        long stuck = stuckIn("PENDING");
 
         assertThat(stuck).isPositive();
-        assertThat(freshCounted).isZero();
+        assertThat(isStuck(fresh)).isFalse();
         assertThat(statusOf(old)).isEqualTo("PENDING");
         await().atMost(TIMEOUT).untilAsserted(() -> {
-            assertThat(meterRegistry.get("transfers.stuck").gauge().value()).isEqualTo((double) stuck);
+            assertThat(gauge("PENDING")).isEqualTo((double) stuck);
             assertThat(output.getOut()).contains(stuck + " transfers have been PENDING for more than PT5M");
         });
+    }
+
+    @Test
+    void rf07_14_measuresTheTimeInTheCurrentStatusWithTheStatusAsATag(CapturedOutput output) {
+        UUID reserved = createInterbankTransfer(newCustomer(), UUID.randomUUID(), "10.00");
+        forceStatus(reserved, "FUNDS_RESERVED", null);
+        UUID unconfirmed = createInterbankTransfer(newCustomer(), UUID.randomUUID(), "10.00");
+        forceStatus(unconfirmed, "CONFIRMATION_UNKNOWN", null);
+        clock.advance(STUCK_AFTER.plusMinutes(1));
+
+        long stuck = stuckIn("FUNDS_RESERVED");
+
+        assertThat(stuck).isPositive();
+        assertThat(isStuck(unconfirmed)).isTrue();
+        await().atMost(TIMEOUT).untilAsserted(() -> {
+            assertThat(gauge("FUNDS_RESERVED")).isEqualTo((double) stuck);
+            assertThat(output.getOut())
+                    .contains("ALERT: " + stuck + " transfers have been FUNDS_RESERVED for more than PT5M")
+                    .doesNotContain("have been CONFIRMATION_UNKNOWN");
+        });
+        assertThat(meterRegistry.find("transfers.stuck").tag("status", "CONFIRMATION_UNKNOWN").gauge()).isNull();
+        assertThat(meterRegistry.find("transfers.stuck").tag("status", "MANUAL_REVIEW").gauge()).isNull();
+    }
+
+    private double gauge(String status) {
+        return meterRegistry.get("transfers.stuck").tag("status", status).gauge().value();
+    }
+
+    private long stuckIn(String status) {
+        return jdbc.sql("SELECT count(*) FROM transfer WHERE status = :status AND status_changed_at < :threshold")
+                .param("status", status)
+                .param("threshold", threshold())
+                .query(Long.class).single();
+    }
+
+    private boolean isStuck(UUID id) {
+        return jdbc.sql("SELECT status_changed_at < :threshold FROM transfer WHERE id = :id")
+                .param("id", id)
+                .param("threshold", threshold())
+                .query(Boolean.class).single();
+    }
+
+    private OffsetDateTime threshold() {
+        return OffsetDateTime.ofInstant(clock.peek().minus(STUCK_AFTER), ZoneOffset.UTC);
     }
 }

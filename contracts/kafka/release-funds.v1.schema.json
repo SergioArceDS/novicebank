@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ReleaseFunds v1",
+  "description": "Topic ledger.commands.v1, key transferId. Compensation: cancel the hold without posting anything.",
+  "allOf": [{ "$ref": "envelope.schema.json" }],
+  "properties": {
+    "type": { "const": "ReleaseFunds" },
+    "schemaVersion": { "const": 1 },
+    "payload": {
+      "type": "object",
+      "required": ["transferId"],
+      "properties": {
+        "transferId": { "$ref": "envelope.schema.json#/$defs/uuid" }
+      }
+    }
+  }
+}

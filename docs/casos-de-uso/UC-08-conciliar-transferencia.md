@@ -109,12 +109,15 @@ Escenario: CA-08.6 Caída de transfer-service durante la conciliación
 - El conciliador y el despachador de UC-07 usan el mismo mecanismo de reclamo con `FOR UPDATE SKIP LOCKED`. Con varias instancias de transfer-service, cada transferencia la consulta una sola a la vez.
 - La próxima consulta y el límite se guardan en la tabla `transfer`, no en memoria. Por eso una caída no reinicia el plazo (CA-08.6).
 - Las pruebas usan un límite de segundos en lugar de minutos, configurado por variable de entorno.
+- **Última respuesta guardada (RF-08.8):** `ACCEPTED`, `REJECTED`, `PROCESSING`, `NO_ANSWER` (timeout o respuesta inesperada) o `NOT_PROCESSED` (`5xx`, conexión rechazada o circuito abierto). Si la consulta devolvió `404` y se reenvió el pago, se guarda la respuesta del reenvío con el prefijo `RESENT_`, por ejemplo `RESENT_NO_ANSWER`.
+- **Jitter:** cada intervalo se acorta al azar hasta un 20 %, para que las transferencias que se quedaron sin confirmar a la vez no consulten a la red a la vez. La última consulta nunca se programa después del límite, así que el paso a `MANUAL_REVIEW` llega a tiempo.
 - **Qué pasaría si se quitara:** cada timeout terminaría en una decisión a ciegas. Liberar arriesga pagar dos veces y capturar, cobrar algo que no salió. El invariante 4 ("toda transferencia llega a un estado final o queda señalada para revisión manual") depende de este caso de uso.
 
 ## Tareas de implementación
 
-- [ ] Columnas de conciliación en `transfer`: próxima consulta, límite, número de consultas y última respuesta.
-- [ ] Conciliador programado con reclamo por `SKIP LOCKED` y backoff con jitter.
-- [ ] Cliente de consulta a la red con timeout de 2 s y el circuit breaker compartido con el envío.
-- [ ] Métrica `transfers.manual_review` y alerta al agotar el plazo.
-- [ ] Pruebas de integración con WireMock para CA-08.3, CA-08.4 y CA-08.6, y de punta a punta con el simulador para CA-08.1, CA-08.2 y CA-08.5.
+- [x] Columnas de conciliación en `transfer`: próxima consulta, límite, número de consultas y última respuesta.
+- [x] Conciliador programado con reclamo por `SKIP LOCKED` y backoff con jitter.
+- [x] Cliente de consulta a la red con timeout de 2 s y el circuit breaker compartido con el envío.
+- [x] Métrica `transfers.manual_review` y alerta al agotar el plazo.
+- [x] Pruebas de integración con un stub de la red para CA-08.1 a CA-08.6 y RF-08.5.
+- [x] Pruebas de punta a punta con el simulador para CA-08.1, CA-08.2 y CA-08.5.

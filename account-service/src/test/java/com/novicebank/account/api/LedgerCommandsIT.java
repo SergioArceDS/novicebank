@@ -1,7 +1,6 @@
 package com.novicebank.account.api;
 
-import com.novicebank.account.api.support.ApiIntegrationTest;
-import com.novicebank.account.api.support.MessageContracts;
+import com.novicebank.account.api.support.LedgerMessagingTest;
 import com.novicebank.account.api.support.TestInfrastructure;
 import com.novicebank.account.application.port.in.PostInternalTransferCommand;
 import com.novicebank.account.application.port.in.PostInternalTransferUseCase;
@@ -10,68 +9,31 @@ import com.novicebank.account.domain.account.AccountNumber;
 import com.novicebank.account.domain.account.OwnerId;
 import io.micrometer.tracing.Span;
 import io.micrometer.tracing.Tracer;
-import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.common.header.Header;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
-import org.springframework.kafka.core.ConsumerFactory;
-import org.springframework.kafka.core.KafkaTemplate;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 @ExtendWith(OutputCaptureExtension.class)
-class LedgerCommandsIT extends ApiIntegrationTest {
-
-    private static final Duration TIMEOUT = Duration.ofSeconds(30);
-
-    @Autowired
-    private KafkaTemplate<String, String> kafka;
-
-    @Autowired
-    private ConsumerFactory<String, String> consumers;
+class LedgerCommandsIT extends LedgerMessagingTest {
 
     @Autowired
     private PostInternalTransferUseCase postInternalTransfer;
 
     @Autowired
-    private JsonMapper jsonMapper;
-
-    @Autowired
     private Tracer tracer;
-
-    private Consumer<String, String> events;
-    private Consumer<String, String> deadLetters;
-    private final List<ConsumerRecord<String, String>> received = new ArrayList<>();
-
-    @BeforeEach
-    void subscribe() {
-        events = subscribedTo(TestInfrastructure.LEDGER_EVENTS);
-        deadLetters = subscribedTo(TestInfrastructure.LEDGER_COMMANDS_DLT);
-    }
-
-    @AfterEach
-    void close() {
-        events.close();
-        deadLetters.close();
-    }
 
     @Test
     void postsATransferAndPublishesInternalTransferPosted() throws Exception {
@@ -85,7 +47,7 @@ class LedgerCommandsIT extends ApiIntegrationTest {
 
         send(command(UUID.randomUUID(), transferId, alice, source, destinationNumber, "150.00", "Dinner"));
 
-        JsonNode event = awaitEvent(events, transferId);
+        JsonNode event = awaitEvent(transferId);
         assertThat(event.get("type").asString()).isEqualTo("InternalTransferPosted");
         assertThat(event.get("schemaVersion").asInt()).isEqualTo(1);
         JsonNode payload = event.get("payload");
@@ -114,7 +76,7 @@ class LedgerCommandsIT extends ApiIntegrationTest {
         UUID transferId = UUID.randomUUID();
 
         send(command(UUID.randomUUID(), transferId, alice, source, destinationNumber, "40.00", null));
-        awaitEvent(events, transferId);
+        awaitEvent(transferId);
 
         JsonNode debit = latestEntry(alice, source);
         assertThat(debit.get("type").asString()).isEqualTo("TRANSFER_OUT");
@@ -141,7 +103,7 @@ class LedgerCommandsIT extends ApiIntegrationTest {
         String message = command(messageId, transferId, alice, source, numberOf(bob, destination), "30.00", null);
 
         send(message);
-        awaitEvent(events, transferId);
+        awaitEvent(transferId);
         send(message);
 
         await().atMost(TIMEOUT).until(() -> output.getOut().contains("Discarded duplicate message " + messageId));
@@ -164,7 +126,7 @@ class LedgerCommandsIT extends ApiIntegrationTest {
 
         send(command(UUID.randomUUID(), transferId, alice, source, numberOf(bob, destination), "100.01", null));
 
-        JsonNode event = awaitEvent(events, transferId);
+        JsonNode event = awaitEvent(transferId);
         assertThat(event.get("type").asString()).isEqualTo("LedgerCommandRejected");
         assertThat(event.get("payload").get("reason").asString()).isEqualTo("INSUFFICIENT_FUNDS");
         assertThat(event.get("payload").get("commandType").asString()).isEqualTo("PostInternalTransfer");
@@ -184,7 +146,7 @@ class LedgerCommandsIT extends ApiIntegrationTest {
         send(command(UUID.randomUUID(), transferId, mallory, bobsAccount, numberOf(mallory, mallorysAccount),
                 "100.00", null));
 
-        JsonNode event = awaitEvent(events, transferId);
+        JsonNode event = awaitEvent(transferId);
         assertThat(event.get("payload").get("reason").asString()).isEqualTo("SOURCE_ACCOUNT_NOT_FOUND");
         assertThat(getAccount(bob, bobsAccount).get("balance").asString()).isEqualTo("500.00");
     }
@@ -286,32 +248,6 @@ class LedgerCommandsIT extends ApiIntegrationTest {
                 .param("id", aliceAccount).query(Long.class).single()).isEqualTo(20L);
     }
 
-    private Consumer<String, String> subscribedTo(String topic) {
-        Consumer<String, String> consumer = consumers.createConsumer("ledger-commands-it-" + UUID.randomUUID(), null);
-        consumer.subscribe(List.of(topic));
-        return consumer;
-    }
-
-    private void send(String message) throws Exception {
-        MessageContracts.assertConforms(message);
-        JsonNode envelope = jsonMapper.readTree(message);
-        kafka.send(TestInfrastructure.LEDGER_COMMANDS, envelope.get("payload").get("transferId").asString(), message)
-                .get(10, TimeUnit.SECONDS);
-    }
-
-    private JsonNode awaitEvent(Consumer<String, String> consumer, UUID transferId) {
-        String event = awaitRecord(consumer, transferId.toString()).value();
-        MessageContracts.assertConforms(event);
-        return jsonMapper.readTree(event);
-    }
-
-    private ConsumerRecord<String, String> awaitRecord(Consumer<String, String> consumer, String key) {
-        return await().atMost(TIMEOUT).until(() -> {
-            consumer.poll(Duration.ofMillis(200)).forEach(received::add);
-            return received.stream().filter(record -> key.equals(record.key())).findFirst().orElse(null);
-        }, record -> record != null);
-    }
-
     private String command(UUID messageId, UUID transferId, String initiator, UUID sourceAccountId,
                            String destinationAccountNumber, String amount, String description) {
         ObjectNode payload = jsonMapper.createObjectNode()
@@ -324,13 +260,7 @@ class LedgerCommandsIT extends ApiIntegrationTest {
         if (description != null) {
             payload.put("description", description);
         }
-        ObjectNode envelope = jsonMapper.createObjectNode()
-                .put("messageId", messageId.toString())
-                .put("type", "PostInternalTransfer")
-                .put("schemaVersion", 1)
-                .put("occurredAt", clock.peek().toString());
-        envelope.set("payload", payload);
-        return envelope.toString();
+        return envelope(messageId, "PostInternalTransfer", payload);
     }
 
     private String numberOf(String owner, UUID accountId) {

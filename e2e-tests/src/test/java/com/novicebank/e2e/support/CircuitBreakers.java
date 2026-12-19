@@ -11,6 +11,7 @@ import java.net.http.HttpResponse;
 public final class CircuitBreakers {
 
     public static final String ACCOUNT_SERVICE = "accountService";
+    public static final String CLEARING_NETWORK = "clearingNetwork";
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 

@@ -11,6 +11,7 @@ record TransferResponse(
         String type,
         String status,
         UUID sourceAccountId,
+        @Nullable String destinationBankCode,
         String destinationAccountNumber,
         String amount,
         String currency,
@@ -21,7 +22,7 @@ record TransferResponse(
 
     static TransferResponse from(TransferView view) {
         return new TransferResponse(view.id(), view.type(), view.status(), view.sourceAccountId(),
-                view.destinationAccountNumber(), view.amount(), view.currency(), view.description(),
-                view.rejectionReason(), view.createdAt(), view.completedAt());
+                view.destinationBankCode(), view.destinationAccountNumber(), view.amount(), view.currency(),
+                view.description(), view.rejectionReason(), view.createdAt(), view.completedAt());
     }
 }

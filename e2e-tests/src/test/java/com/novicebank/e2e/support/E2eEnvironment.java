@@ -17,6 +17,7 @@ import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -37,6 +38,12 @@ public final class E2eEnvironment {
     private static final Duration REGISTRATION_TIMEOUT = Duration.ofMinutes(1);
     private static final Duration CLIENT_REGISTRY_REFRESH = Duration.ofSeconds(6);
     private static final Duration CIRCUIT_RECOVERY_TIMEOUT = Duration.ofSeconds(30);
+    private static final String RECONCILIATION_WINDOW = "20s";
+    private static final Map<String, String> RANDOM_NETWORK_FAULTS = Map.of(
+            "SIMULATOR_UNAVAILABLE_RATE", "0.2",
+            "SIMULATOR_LOST_RESPONSE_RATE", "0.05",
+            "SIMULATOR_DELAY_RATE", "0.25",
+            "SIMULATOR_MAX_DELAY", "2s");
     private static final E2eEnvironment INSTANCE = new E2eEnvironment();
 
     private final String demoPassword = secret();
@@ -72,6 +79,9 @@ public final class E2eEnvironment {
             .withExposedPorts(8080, 9000)
             .waitingFor(Wait.forHttp("/health/ready").forPort(9000).withStartupTimeout(Duration.ofMinutes(3)));
 
+    private ServiceProcess clearingNetwork;
+    private ServiceProcess unreliableClearingNetwork;
+    private ClearingNetworkAdmin clearingNetworkAdmin;
     private ServiceProcess discoveryServer;
     private ServiceRegistry registry;
     private List<ServiceProcess> accountServices;
@@ -96,6 +106,11 @@ public final class E2eEnvironment {
         createTopics();
         prepareWorkDirectory();
 
+        int clearingNetworkPort = freePort();
+        clearingNetwork = clearingNetwork("clearing-network-simulator", clearingNetworkPort, Map.of());
+        unreliableClearingNetwork = clearingNetwork("clearing-network-simulator-unreliable", clearingNetworkPort,
+                RANDOM_NETWORK_FAULTS);
+        clearingNetworkAdmin = new ClearingNetworkAdmin(clearingNetwork.baseUrl());
         int discoveryPort = freePort();
         discoveryServer = new ServiceProcess("discovery-server",
                 Path.of(System.getProperty("e2e.discovery-server.jar")), WORK, discoveryPort, Map.of(
@@ -105,14 +120,18 @@ public final class E2eEnvironment {
                 accountService("account-service-2", eurekaUrl));
         int transferPort = freePort();
         transferService = new ServiceProcess("transfer-service",
-                Path.of(System.getProperty("e2e.transfer-service.jar")), WORK, transferPort, Map.of(
-                "SERVER_PORT", String.valueOf(transferPort),
-                "TRANSFER_DB_URL", jdbcUrl("transfer_db"),
-                "TRANSFER_DB_PASSWORD", transferDbPassword,
-                "KAFKA_BOOTSTRAP_SERVERS", kafka.getBootstrapServers(),
-                "KEYCLOAK_ISSUER_URI", issuer(),
-                "KEYCLOAK_JWK_SET_URI", issuer() + "/protocol/openid-connect/certs",
-                "EUREKA_URL", eurekaUrl), NO_TELEMETRY_EXPORT);
+                Path.of(System.getProperty("e2e.transfer-service.jar")), WORK, transferPort, Map.ofEntries(
+                Map.entry("SERVER_PORT", String.valueOf(transferPort)),
+                Map.entry("TRANSFER_DB_URL", jdbcUrl("transfer_db")),
+                Map.entry("TRANSFER_DB_PASSWORD", transferDbPassword),
+                Map.entry("KAFKA_BOOTSTRAP_SERVERS", kafka.getBootstrapServers()),
+                Map.entry("KEYCLOAK_ISSUER_URI", issuer()),
+                Map.entry("KEYCLOAK_JWK_SET_URI", issuer() + "/protocol/openid-connect/certs"),
+                Map.entry("EUREKA_URL", eurekaUrl),
+                Map.entry("CLEARING_NETWORK_URL", clearingNetwork.baseUrl().toString()),
+                Map.entry("NOVICEBANK_RECONCILIATION_FIRST_QUERY_DELAY", "1s"),
+                Map.entry("NOVICEBANK_RECONCILIATION_MAX_QUERY_INTERVAL", "5s"),
+                Map.entry("NOVICEBANK_RECONCILIATION_WINDOW", RECONCILIATION_WINDOW)), NO_TELEMETRY_EXPORT);
         int gatewayPort = freePort();
         apiGateway = new ServiceProcess("api-gateway",
                 Path.of(System.getProperty("e2e.api-gateway.jar")), WORK, gatewayPort, Map.of(
@@ -122,6 +141,7 @@ public final class E2eEnvironment {
                 "EUREKA_URL", eurekaUrl), NO_TELEMETRY_EXPORT);
         transferCircuitBreakers = new CircuitBreakers(transferService);
         Runtime.getRuntime().addShutdownHook(new Thread(this::stopServices));
+        clearingNetwork.start();
         discoveryServer.start();
         registry = new ServiceRegistry(discoveryServer.baseUrl());
         startAccountServices();
@@ -160,6 +180,26 @@ public final class E2eEnvironment {
         pause(CLIENT_REGISTRY_REFRESH);
     }
 
+    public synchronized void useUnreliableClearingNetwork() {
+        switchClearingNetwork(clearingNetwork, unreliableClearingNetwork);
+    }
+
+    public synchronized void restoreClearingNetwork() {
+        switchClearingNetwork(unreliableClearingNetwork, clearingNetwork);
+    }
+
+    public ClearingNetworkAdmin clearingNetworkAdmin() {
+        return clearingNetworkAdmin;
+    }
+
+    public Database accountDatabase() {
+        return new Database(postgres, "account_db");
+    }
+
+    public Database transferDatabase() {
+        return new Database(postgres, "transfer_db");
+    }
+
     public synchronized void crashAccountServices() {
         accountServices.forEach(ServiceProcess::crash);
     }
@@ -184,6 +224,8 @@ public final class E2eEnvironment {
         List<ServiceProcess> services = new ArrayList<>(accountServices);
         services.add(transferService);
         services.add(apiGateway);
+        services.add(clearingNetwork);
+        services.add(unreliableClearingNetwork);
         return List.copyOf(services);
     }
 
@@ -211,6 +253,27 @@ public final class E2eEnvironment {
 
     public Customer customer(String username) {
         return new Customer(username, demoPassword, URI.create(issuer()), apiGateway.baseUrl());
+    }
+
+    public Operator operator(String username) {
+        return new Operator(username, demoPassword, URI.create(issuer()), apiGateway.baseUrl());
+    }
+
+    private void switchClearingNetwork(ServiceProcess current, ServiceProcess next) {
+        if (!next.isRunning()) {
+            current.stop();
+            next.start();
+        }
+        clearingNetworkAdmin.setOutage(false);
+        await().atMost(CIRCUIT_RECOVERY_TIMEOUT).until(() -> !"OPEN".equals(
+                transferCircuitBreakers.state(CircuitBreakers.CLEARING_NETWORK)));
+    }
+
+    private static ServiceProcess clearingNetwork(String name, int port, Map<String, String> faults) {
+        Map<String, String> environment = new HashMap<>(faults);
+        environment.put("SERVER_PORT", String.valueOf(port));
+        return new ServiceProcess(name, Path.of(System.getProperty("e2e.clearing-network-simulator.jar")), WORK, port,
+                environment, NO_TELEMETRY_EXPORT);
     }
 
     private ServiceProcess accountService(String name, String eurekaUrl) {
@@ -266,6 +329,10 @@ public final class E2eEnvironment {
         }
         if (discoveryServer != null) {
             discoveryServer.stop();
+        }
+        if (clearingNetwork != null) {
+            clearingNetwork.stop();
+            unreliableClearingNetwork.stop();
         }
     }
 

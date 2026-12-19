@@ -1,0 +1,124 @@
+package com.novicebank.e2e.support;
+
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+
+final class ApiSession {
+
+    private static final Set<String> ISSUED_TOKENS = ConcurrentHashMap.newKeySet();
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+    private static final HttpClient HTTP = HttpClient.newBuilder()
+            .version(HttpClient.Version.HTTP_1_1)
+            .executor(Executors.newVirtualThreadPerTaskExecutor())
+            .connectTimeout(Duration.ofSeconds(5))
+            .build();
+    private static final Duration TOKEN_REFRESH_MARGIN = Duration.ofSeconds(60);
+
+    private final String username;
+    private final String password;
+    private final URI issuer;
+    private final URI api;
+    private String token;
+    private Instant tokenExpiresAt = Instant.EPOCH;
+
+    ApiSession(String username, String password, URI issuer, URI api) {
+        this.username = username;
+        this.password = password;
+        this.issuer = issuer;
+        this.api = api;
+    }
+
+    static Set<String> issuedTokens() {
+        return Set.copyOf(ISSUED_TOKENS);
+    }
+
+    static JsonNode json(HttpResponse<String> response) {
+        return JSON.readTree(response.body());
+    }
+
+    static JsonNode expect(HttpResponse<String> response, int status) {
+        if (response.statusCode() != status) {
+            throw new IllegalStateException("Expected " + status + " from " + response.request().method() + " "
+                    + response.uri().getPath() + " but got " + response.statusCode() + ": " + response.body());
+        }
+        return json(response);
+    }
+
+    static HttpResponse<String> send(HttpRequest request) {
+        try {
+            return HTTP.send(request, HttpResponse.BodyHandlers.ofString());
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
+    }
+
+    HttpResponse<String> get(String path) {
+        return send(HttpRequest.newBuilder(api.resolve(path))
+                .header("Authorization", "Bearer " + token())
+                .GET()
+                .build());
+    }
+
+    HttpResponse<String> post(String path, String body, UUID idempotencyKey) {
+        return send(HttpRequest.newBuilder(api.resolve(path))
+                .header("Authorization", "Bearer " + token())
+                .header("Idempotency-Key", idempotencyKey.toString())
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body))
+                .build());
+    }
+
+    List<JsonNode> pages(String firstPage) {
+        List<JsonNode> items = new ArrayList<>();
+        String next = firstPage;
+        while (next != null) {
+            JsonNode page = expect(get(next), 200);
+            page.get("items").forEach(items::add);
+            next = page.has("nextCursor")
+                    ? firstPage + "&cursor=" + URLEncoder.encode(page.get("nextCursor").asString(), StandardCharsets.UTF_8)
+                    : null;
+        }
+        return items;
+    }
+
+    private synchronized String token() {
+        if (Instant.now().isAfter(tokenExpiresAt.minus(TOKEN_REFRESH_MARGIN))) {
+            String form = "grant_type=password&client_id=novicebank-cli"
+                    + "&username=" + URLEncoder.encode(username, StandardCharsets.UTF_8)
+                    + "&password=" + URLEncoder.encode(password, StandardCharsets.UTF_8);
+            HttpResponse<String> response = send(HttpRequest.newBuilder(
+                            URI.create(issuer + "/protocol/openid-connect/token"))
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .POST(HttpRequest.BodyPublishers.ofString(form))
+                    .build());
+            if (response.statusCode() != 200) {
+                throw new IllegalStateException("Keycloak did not issue a token for " + username);
+            }
+            JsonNode tokens = json(response);
+            token = tokens.get("access_token").asString();
+            tokenExpiresAt = Instant.now().plusSeconds(tokens.get("expires_in").asLong());
+            ISSUED_TOKENS.add(token);
+        }
+        return token;
+    }
+}

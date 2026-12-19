@@ -17,7 +17,7 @@ El cliente revisa los movimientos de una cuenta, del más reciente al más antig
 |---|---|
 | RF-04.1 | Cuando un cliente consulte el extracto de una cuenta propia, el sistema debe devolver sus movimientos ordenados del más reciente al más antiguo. |
 | RF-04.2 | El sistema debe asignar a cada movimiento un número de secuencia por cuenta, consecutivo y sin huecos, y usarlo para ordenar y paginar. |
-| RF-04.3 | Cada movimiento debe incluir tipo, sentido (`CREDIT` o `DEBIT`), importe, moneda, saldo resultante, concepto, fecha y, si existe, el número enmascarado de la contraparte y el identificador de la transferencia. |
+| RF-04.3 | Cada movimiento debe incluir tipo, sentido (`CREDIT` o `DEBIT`), importe, moneda, saldo resultante, concepto, fecha y, si existe, el número enmascarado de la contraparte, su código de banco (`counterpartyBankCode`, solo en las interbancarias, desde la fase 4) y el identificador de la transferencia. |
 | RF-04.4 | El sistema debe paginar por cursor según las convenciones de la API. |
 | RF-04.5 | Donde se indiquen `from` y `to`, el sistema debe devolver solo los movimientos registrados en ese intervalo, con ambos extremos incluidos. |
 | RF-04.6 | Si `from` es posterior a `to`, el sistema debe responder `VALIDATION_FAILED`. |

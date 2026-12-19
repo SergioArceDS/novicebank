@@ -1,7 +1,6 @@
 package com.novicebank.account.domain.ledger;
 
 import com.novicebank.account.domain.account.AccountId;
-import com.novicebank.account.domain.account.AccountNumber;
 import com.novicebank.account.domain.account.AccountPosting;
 import com.novicebank.account.domain.money.Money;
 import org.jspecify.annotations.Nullable;
@@ -16,7 +15,7 @@ public record LedgerEntry(
         Money amount,
         @Nullable Long sequence,
         @Nullable Money balanceAfter,
-        @Nullable AccountNumber counterparty) {
+        @Nullable Counterparty counterparty) {
 
     public LedgerEntry {
         Objects.requireNonNull(id, "id");
@@ -33,7 +32,7 @@ public record LedgerEntry(
     }
 
     public static LedgerEntry forCustomerAccount(AccountId accountId, EntryType type, Direction direction, Money amount,
-                                                 AccountPosting posting, @Nullable AccountNumber counterparty) {
+                                                 AccountPosting posting, @Nullable Counterparty counterparty) {
         return new LedgerEntry(LedgerEntryId.newId(), accountId, type, direction, amount,
                 posting.sequence(), posting.balanceAfter(), counterparty);
     }

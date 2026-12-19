@@ -78,6 +78,14 @@ resilience4j:
         wait-duration-in-open-state: 10s
         automatic-transition-from-open-to-half-open-enabled: true
         permitted-number-of-calls-in-half-open-state: 2
+      clearingNetwork:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 10
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 10s
+        automatic-transition-from-open-to-half-open-enabled: true
+        permitted-number-of-calls-in-half-open-state: 2
   retry:
     retry-aspect-order: 2
     instances:
@@ -88,12 +96,24 @@ resilience4j:
         exponential-backoff-multiplier: 2
         enable-randomized-wait: true
         randomized-wait-factor: 0.5
+      clearingNetworkSubmit:
+        max-attempts: 3
+        wait-duration: 200ms
+        enable-exponential-backoff: true
+        exponential-backoff-multiplier: 2
+        enable-randomized-wait: true
+        randomized-wait-factor: 0.5
+  bulkhead:
+    instances:
+      clearingNetwork:
+        max-concurrent-calls: 20
+        max-wait-duration: 500ms
 
 management:
   endpoints:
     web:
       exposure:
-        include: health, info, circuitbreakers
+        include: health, info, circuitbreakers, bulkheads
   endpoint:
     health:
       probes:
@@ -131,6 +151,20 @@ novicebank:
     base-url: http://account-service
     connect-timeout: 500ms
     read-timeout: 1s
+  clearing-network:
+    base-url: ${CLEARING_NETWORK_URL:http://127.0.0.1:8090}
+    connect-timeout: 500ms
+    submit-timeout: 3s
+    query-timeout: 2s
+  interbank:
+    dispatch-interval: 250ms
+    reconciliation-interval: 1s
+    batch-size: 10
+    claim-lease: 30s
+    dispatch-retry-delay: 10s
+    first-query-delay: ${NOVICEBANK_RECONCILIATION_FIRST_QUERY_DELAY:5s}
+    max-query-interval: ${NOVICEBANK_RECONCILIATION_MAX_QUERY_INTERVAL:2m}
+    reconciliation-window: ${NOVICEBANK_RECONCILIATION_WINDOW:15m}
   idempotency:
     retention: 24h
     in-progress-wait: 5s

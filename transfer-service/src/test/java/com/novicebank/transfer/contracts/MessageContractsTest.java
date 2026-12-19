@@ -18,6 +18,10 @@ class MessageContractsTest {
         assertThat(MessageContracts.violations(postInternalTransfer().toString())).isEmpty();
         assertThat(MessageContracts.violations(internalTransferPosted().toString())).isEmpty();
         assertThat(MessageContracts.violations(ledgerCommandRejected().toString())).isEmpty();
+        assertThat(MessageContracts.violations(reserveFunds().toString())).isEmpty();
+        assertThat(MessageContracts.violations(fundsReserved().toString())).isEmpty();
+        assertThat(MessageContracts.violations(fundsCaptured().toString())).isEmpty();
+        assertThat(MessageContracts.violations(fundsReleased().toString())).isEmpty();
     }
 
     @Test
@@ -109,6 +113,41 @@ class MessageContractsTest {
                 .put("transferId", "7e6d5c4b-3a29-4180-9f7e-6d5c4b3a2910")
                 .put("commandType", "PostInternalTransfer")
                 .put("reason", "INSUFFICIENT_FUNDS"));
+    }
+
+    private static ObjectNode reserveFunds() {
+        return envelope("ReserveFunds", JSON.createObjectNode()
+                .put("transferId", "1f2e3d4c-5b6a-4798-8a7b-6c5d4e3f2a1b")
+                .put("initiatorId", "f1e2d3c4-b5a6-4978-8a9b-0c1d2e3f4a5b")
+                .put("sourceAccountId", "0d3e1c9a-8a8b-4b5e-9f3c-2a1b7c6d5e4f")
+                .put("amount", "250.00")
+                .put("currency", "USD"));
+    }
+
+    private static ObjectNode fundsReserved() {
+        return envelope("FundsReserved", JSON.createObjectNode()
+                .put("transferId", "1f2e3d4c-5b6a-4798-8a7b-6c5d4e3f2a1b")
+                .put("holdId", "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f")
+                .put("sourceAccountId", "0d3e1c9a-8a8b-4b5e-9f3c-2a1b7c6d5e4f")
+                .put("amount", "250.00")
+                .put("currency", "USD")
+                .put("reservedAt", "2026-12-20T10:15:00.204Z"));
+    }
+
+    private static ObjectNode fundsCaptured() {
+        return envelope("FundsCaptured", JSON.createObjectNode()
+                .put("transferId", "1f2e3d4c-5b6a-4798-8a7b-6c5d4e3f2a1b")
+                .put("ledgerTransactionId", "9b7a6c5d-4e3f-4a2b-8c1d-0e9f8a7b6c5d")
+                .put("sourceAccountId", "0d3e1c9a-8a8b-4b5e-9f3c-2a1b7c6d5e4f")
+                .put("amount", "250.00")
+                .put("currency", "USD")
+                .put("postedAt", "2026-12-20T10:15:01.318Z"));
+    }
+
+    private static ObjectNode fundsReleased() {
+        return envelope("FundsReleased", JSON.createObjectNode()
+                .put("transferId", "1f2e3d4c-5b6a-4798-8a7b-6c5d4e3f2a1b")
+                .put("releasedAt", "2026-12-20T10:15:01.318Z"));
     }
 
     private static ObjectNode envelope(String type, ObjectNode payload) {

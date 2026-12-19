@@ -29,7 +29,7 @@ Este caso de uso cubre el camino en el que la red responde. Cuando no lo hace, c
 6. `transfer-service` pasa la transferencia a `FUNDS_RESERVED`.
 7. El **despachador de pagos** de `transfer-service` toma la transferencia y llama a la red (`POST /payments`) **fuera de cualquier transacción**, con el `transferId` como referencia.
 8. La red responde `ACCEPTED`. `transfer-service` pasa a `CAPTURING` y envía `CaptureFunds`.
-9. `account-service` registra el asiento: débito `TRANSFER_OUT` en la cuenta del cliente y crédito en la cuenta de sistema `CLEARING` de esa moneda. La reserva pasa a `CAPTURED`. Publica `FundsCaptured`.
+9. `account-service` registra el asiento: débito `TRANSFER_OUT` en la cuenta del cliente y crédito `TRANSFER_IN` en la cuenta de sistema `CLEARING` de esa moneda. La reserva pasa a `CAPTURED`. Publica `FundsCaptured`.
 10. `transfer-service` marca la transferencia como `COMPLETED`.
 
 ### Flujos alternativos
@@ -56,7 +56,7 @@ Este caso de uso cubre el camino en el que la red responde. Cuando no lo hace, c
 | RF-07.8 | El sistema debe enviar a la red el `transferId` como `reference` en todos los intentos de una misma transferencia. |
 | RF-07.9 | Cuando la red responda `ACCEPTED`, el sistema debe pasar a `CAPTURING` y guardar `CaptureFunds` en el outbox en la misma transacción. |
 | RF-07.10 | Cuando la red responda `REJECTED`, el sistema debe pasar a `RELEASING`, guardar el motivo de la red y `ReleaseFunds` en el outbox en la misma transacción. |
-| RF-07.11 | Si la llamada a la red agota el tiempo de respuesta de 3 s, el sistema debe pasar a `CONFIRMATION_UNKNOWN` sin reintentar el envío ni liberar la reserva. |
+| RF-07.11 | Si la llamada a la red agota el tiempo de respuesta de 3 s, o la red responde `202` con `PROCESSING`, el sistema debe pasar a `CONFIRMATION_UNKNOWN` sin reintentar el envío ni liberar la reserva. |
 | RF-07.12 | Si la red rechaza la conexión o responde `5xx`, el sistema debe reintentar hasta 2 veces con la misma referencia, con backoff exponencial. Al agotarlos, o con el circuito abierto, debe dejar la transferencia en `FUNDS_RESERVED` y programar el siguiente intento. |
 | RF-07.13 | Cuando reciba `FundsCaptured`, el sistema debe pasar de `CAPTURING` a `COMPLETED`. Cuando reciba `FundsReleased`, debe pasar de `RELEASING` a `REJECTED` con el motivo guardado. |
 | RF-07.14 | Mientras una transferencia siga en `PENDING`, `FUNDS_RESERVED`, `CAPTURING` o `RELEASING` más de 5 minutos, el sistema debe registrar una alerta y contarla en `transfers.stuck`, con el estado como etiqueta. |
@@ -142,6 +142,7 @@ Content-Type: application/json
 
 - El número de otro banco puede ser más corto que los 12 dígitos de NoviceBank. Se enmascara igual: asteriscos y los 4 últimos dígitos.
 - En el extracto (UC-04), la captura aparece como `TRANSFER_OUT` con la contraparte enmascarada y un campo nuevo, `counterpartyBankCode`. Es un cambio compatible: los clientes que no lo conocen lo ignoran.
+- En `RELEASING` la transferencia ya muestra `rejectionReason` con el motivo de la red o `DISCARDED_BY_OPERATOR`, aunque todavía no sea `REJECTED`: la decisión está tomada y solo falta liberar la reserva.
 - Las consultas de UC-06 devuelven los nuevos estados y campos sin cambios en sus endpoints. `Retry-After` vale `1` en los estados que avanzan solos, `10` en `CONFIRMATION_UNKNOWN` y no aparece en `MANUAL_REVIEW`, que depende de una persona.
 
 ### Validación previa (account-service)
@@ -183,10 +184,19 @@ Content-Type: application/json
 HTTP/1.1 200 OK
 Content-Type: application/json
 
-{ "reference": "1f2e3d4c-5b6a-4798-8a7b-6c5d4e3f2a1b", "status": "REJECTED", "reason": "ACCOUNT_NOT_FOUND" }
+{ "reference": "1f2e3d4c-5b6a-4798-8a7b-6c5d4e3f2a1b", "status": "REJECTED", "reason": "ACCOUNT_NOT_FOUND", "processedAt": "2026-12-20T10:15:01Z" }
 ```
 
-`GET /payments/{reference}` devuelve el mismo cuerpo, `status` `PROCESSING` si todavía no hay resultado o `404` si la referencia no llegó nunca. La referencia es el `transferId`, un UUID sin datos personales, así que puede ir en la URL.
+```http
+HTTP/1.1 202 Accepted
+Content-Type: application/json
+
+{ "reference": "1f2e3d4c-5b6a-4798-8a7b-6c5d4e3f2a1b", "status": "PROCESSING" }
+```
+
+- `202` con `PROCESSING`: la red aceptó la petición, pero todavía no tiene resultado. Para transfer-service es un resultado desconocido, como un timeout.
+- `GET /payments/{reference}` devuelve el mismo cuerpo, con `PROCESSING` si todavía no hay resultado, o `404` `PAYMENT_NOT_FOUND` si la referencia no llegó nunca. La referencia es el `transferId`, un UUID sin datos personales, así que puede ir en la URL.
+- Otros errores, en formato Problem Details: `400` `VALIDATION_FAILED`, `409` `REFERENCE_CONFLICT` (misma referencia con otro contenido), `503` `NETWORK_UNAVAILABLE` (sin procesar) y `504` `RESPONSE_LOST` (sin procesar, cuando el cliente ya se rindió).
 
 #### Comportamientos del simulador
 
@@ -196,12 +206,34 @@ Según los 4 últimos dígitos del número de cuenta destino:
 |---|---|---|
 | `9001` | Rechaza con `ACCOUNT_NOT_FOUND` | Compensación (8a) |
 | `9002` | Procesa y acepta, pero responde después del timeout | Respuesta perdida, conciliación aceptada (UC-08) |
-| `9003` | Descarta sin procesar el primer envío de cada referencia y no responde. Los siguientes los acepta | Pago que nunca llegó, reenvío (UC-08) |
-| `9004` | Acepta la petición y queda en `PROCESSING` para siempre | Plazo agotado y revisión manual (UC-09) |
+| `9003` | Descarta sin procesar el primer envío de cada referencia y responde `504` pasado el retardo, cuando el cliente ya se rindió. Los siguientes los acepta | Pago que nunca llegó, reenvío (UC-08) |
+| `9004` | Responde `202` con `PROCESSING` y se queda así hasta que se resuelva con la API de control | Plazo agotado y revisión manual (UC-09) |
 | `9005` | Responde `503` sin procesar | Reintentos y circuit breaker (7a) |
 | Cualquier otro | Acepta de inmediato | Camino principal |
 
 Los códigos de banco conocidos se configuran en el simulador. Un código desconocido se rechaza con `UNKNOWN_BANK`, que transfer-service traduce a `BENEFICIARY_BANK_REJECTED`.
+
+Una respuesta perdida es una respuesta lenta: el simulador procesa el pago y responde pasado un retardo (5 s por defecto) que supera el timeout de 3 s de transfer-service. Los pagos se guardan en memoria ([ADR 0023](../adr/0023-simulador-de-la-red-interbancaria.md)).
+
+| Variable | Valor por defecto | Uso |
+|---|---|---|
+| `SIMULATOR_PARTICIPANT_BANKS` | `NOVBNK01,ACMEBK01,GLOBBK02,NORDBK03` | Bancos que forman parte de la red |
+| `SIMULATOR_LOST_RESPONSE_DELAY` | `5s` | Retardo de las respuestas perdidas |
+| `SIMULATOR_UNAVAILABLE_RATE` | `0` | Fracción de pagos que reciben `503` sin procesarse |
+| `SIMULATOR_LOST_RESPONSE_RATE` | `0` | Fracción de pagos que se procesan y responden tarde |
+| `SIMULATOR_DELAY_RATE` | `0` | Fracción de pagos que se demoran al azar hasta `SIMULATOR_MAX_DELAY` (`2s`) |
+
+Los porcentajes solo se aplican a las cuentas sin final especial, y su suma no puede superar 1.
+
+#### API de control del simulador
+
+Solo existe para las pruebas y las demostraciones, y no tiene autenticación: por eso el simulador escucha solo en `127.0.0.1` (`SERVER_ADDRESS`) y no pasa por el gateway.
+
+| Endpoint | Uso |
+|---|---|
+| `GET` y `PUT /admin/outage` | Consulta o cambia una caída total de la red (`{"active": true}`). Durante la caída, todas las llamadas responden `503` |
+| `GET /admin/payments/{reference}` | Cuántas veces llegó la referencia (`deliveries`) y su estado |
+| `PUT /admin/payments/{reference}/settlement` | Resuelve un pago en `PROCESSING` como `ACCEPTED` o `REJECTED` (con `reason`) |
 
 ## Errores de `POST /api/v1/transfers`
 
@@ -301,33 +333,41 @@ Escenario: CA-07.13 Tipo por defecto
 - **Un solo responsable de reintentar:** Resilience4j reintenta los fallos que con seguridad no procesaron el pago (conexión rechazada, `5xx`). El timeout no se reintenta: lo resuelve la conciliación, que pregunta antes de reenviar (UC-08).
 - **Cuenta `CLEARING`:** cuenta de sistema por moneda, sin saldo materializado, como `FUNDING`. Representa el dinero en tránsito hacia otros bancos.
 - **Por qué la reserva y no un débito directo:** si se debitara antes de llamar a la red, un rechazo exigiría un asiento inverso y el extracto mostraría dos movimientos que nunca ocurrieron para el cliente. La reserva solo afecta al saldo disponible, y el extracto refleja únicamente lo que salió de verdad.
+- **El número externo completo** se guarda en `payment_instruction` solo mientras el pago está en curso: lo necesitan el despachador y el reenvío de la conciliación, y se borra cuando la red da una respuesta definitiva ([ADR 0024](../adr/0024-instruccion-de-pago-interbancario.md)).
 - **El simulador no se registra en Eureka** porque representa a un tercero. transfer-service lo llama por una URL configurada.
 - **Lo aprendido en la fase 3:** el circuito hacia la red está por fuera del reintento, como el de la validación previa ([ADR 0006](../adr/0006-resilience4j-para-llamadas-http.md)), y un `504` del gateway en el `POST` se resuelve repitiendo con la misma `Idempotency-Key`.
+- **Qué se reintenta y qué no:** solo es seguro reintentar lo que con seguridad no llegó a la red: conexión rechazada, timeout de conexión o `5xx`. Una conexión perdida después de enviar la petición se trata como un timeout, porque la red pudo procesarla. Un `4xx` inesperado (por ejemplo, `409` `REFERENCE_CONFLICT`) también pasa a `CONFIRMATION_UNKNOWN`: no se libera la reserva sin un `REJECTED` explícito, y si la conciliación no lo aclara, decide una persona (UC-09).
+- **Plazo de reclamo:** al reclamar una transferencia, el despachador mueve su próximo intento 30 s hacia delante. Si la instancia se cae durante la llamada, otra la retoma cuando vence ese plazo, y la referencia idempotente evita el pago doble (CA-07.7).
+- **Stub de la red en las pruebas de integración:** un `HttpServer` del JDK, igual que el de account-service, en lugar de WireMock. Cubre los casos necesarios (respuestas por referencia, retardos y `5xx`) sin añadir una dependencia.
+- **Una sola traza:** el `traceparent` de la petición original se guarda en `payment_instruction` y el despachador y el conciliador lo continúan con los spans `interbank payment dispatch` e `interbank payment reconciliation`. Como `CaptureFunds` y `ReleaseFunds` se escriben en el outbox dentro de ese span, account-service y el evento final también quedan en la misma traza. Las pruebas de integración comparan el identificador de traza de `ReserveFunds`, de la llamada a la red y de `CaptureFunds`.
+- **Pruebas de punta a punta con el simulador:** `e2e-tests` arranca el simulador como un proceso más, antes que transfer-service, con un límite de conciliación de 20 s. Para CA-07.11 lo reinicia en el mismo puerto con fallos aleatorios (20 % de `503`, 5 % de respuestas perdidas y 25 % de demoras de hasta 2 s), así que no hace falta una API para cambiar el modo en caliente. Las cuentas de sistema no tienen API, por lo que la suma cero de los asientos, los saldos disponibles y el estado de las reservas se comprueban con consultas a `account_db`.
 
 ## Tareas de implementación
 
 ### clearing-network-simulator
 
-- [ ] Módulo nuevo con `POST /payments` y `GET /payments/{reference}`, idempotente por referencia y con su propia base de datos o almacenamiento en memoria.
-- [ ] Comportamientos deterministas por el final del número de cuenta y porcentajes de fallo configurables.
+- [x] Módulo nuevo con `POST /payments` y `GET /payments/{reference}`, idempotente por referencia y con los pagos en memoria.
+- [x] Comportamientos deterministas por el final del número de cuenta y porcentajes de fallo configurables.
+- [x] API de control `/admin` para provocar caídas, resolver pagos pendientes y contar envíos en las pruebas.
 
 ### account-service
 
-- [ ] Migración con la cuenta `CLEARING` por moneda, la tabla `fund_hold` y su restricción única por `transferId`.
-- [ ] Validación previa sin destino.
-- [ ] Casos de uso `ReserveFunds`, `CaptureFunds` y `ReleaseFunds`, con inbox, outbox y DLT.
-- [ ] Contrato de los mensajes nuevos en `contracts/kafka/`.
+- [x] Migración con la cuenta `CLEARING` por moneda, la tabla `fund_hold` y su restricción única por `transferId`. La contraparte de `ledger_entry` se amplía a números externos enmascarados y se añade su código de banco.
+- [x] Validación previa sin destino.
+- [x] Casos de uso `ReserveFunds`, `CaptureFunds` y `ReleaseFunds`, con inbox, outbox y DLT.
+- [x] Contrato de los mensajes nuevos en `contracts/kafka/`.
 
 ### transfer-service
 
-- [ ] Campo `type` en la petición, con `INTERNAL` por defecto y validación de su coherencia con `destinationBankCode`.
-- [ ] Tipo `INTERBANK` y estados de la saga en el agregado `Transfer`, con pruebas unitarias de las transiciones.
-- [ ] Despachador de pagos con reclamo por `SKIP LOCKED`, cliente HTTP con timeout, reintento, circuit breaker y bulkhead.
-- [ ] Consumidores de `FundsReserved`, `FundsCaptured` y `FundsReleased`.
-- [ ] Vigilante de transferencias atascadas ampliado a los estados intermedios.
+- [x] Campo `type` en la petición, con `INTERNAL` por defecto y validación de su coherencia con `destinationBankCode`.
+- [x] Tabla `payment_instruction` con el número externo completo, borrada al recibir la respuesta definitiva de la red, y columnas del destino enmascarado ampliadas a números de 6 a 20 dígitos.
+- [x] Tipo `INTERBANK` y estados de la saga en el agregado `Transfer`, con pruebas unitarias de las transiciones.
+- [x] Despachador de pagos con reclamo por `SKIP LOCKED`, cliente HTTP con timeout, reintento, circuit breaker y bulkhead.
+- [x] Consumidores de `FundsReserved`, `FundsCaptured` y `FundsReleased`.
+- [x] Vigilante de transferencias atascadas ampliado a los estados intermedios.
 
 ### Pruebas
 
-- [ ] Pruebas de integración con WireMock haciendo de red para CA-07.3 a CA-07.6, y de validación para CA-07.10, CA-07.12 y CA-07.13.
-- [ ] Pruebas de punta a punta con el simulador para CA-07.1, CA-07.3, CA-07.6 y CA-07.7, y prueba de integración de account-service para CA-07.8 y CA-07.9.
-- [ ] CA-07.11 en `e2e-tests`, con el simulador en modo aleatorio.
+- [x] Pruebas de integración con un stub de la red para CA-07.3 a CA-07.7 y RF-07.11 y RF-07.12, y de validación para CA-07.10, CA-07.12 y CA-07.13.
+- [x] Pruebas de punta a punta con el simulador para CA-07.1, CA-07.3, CA-07.6 y CA-07.7, y prueba de integración de account-service para CA-07.8 y CA-07.9.
+- [x] CA-07.11 en `e2e-tests`, con el simulador en modo aleatorio.

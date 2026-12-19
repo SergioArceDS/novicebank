@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CaptureFunds v1",
+  "description": "Topic ledger.commands.v1, key transferId. The network accepted the payment: turn the hold into a posting against the CLEARING account.",
+  "allOf": [{ "$ref": "envelope.schema.json" }],
+  "properties": {
+    "type": { "const": "CaptureFunds" },
+    "schemaVersion": { "const": 1 },
+    "payload": {
+      "type": "object",
+      "required": ["transferId", "counterpartyBankCode", "counterpartyAccountNumberMasked"],
+      "properties": {
+        "transferId": { "$ref": "envelope.schema.json#/$defs/uuid" },
+        "description": { "type": "string", "maxLength": 140 },
+        "counterpartyBankCode": { "$ref": "envelope.schema.json#/$defs/bankCode" },
+        "counterpartyAccountNumberMasked": {
+          "type": "string",
+          "pattern": "^\\*{2,16}[0-9]{4}$",
+          "description": "External account number masked down to its last 4 digits. The full number never travels to account-service."
+        }
+      }
+    }
+  }
+}

@@ -6,6 +6,7 @@ import com.novicebank.account.domain.account.AccountId;
 import com.novicebank.account.domain.account.AccountNumber;
 import com.novicebank.account.domain.account.OwnerId;
 import jakarta.validation.Valid;
+import org.jspecify.annotations.Nullable;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -27,6 +28,11 @@ class TransferEligibilityController {
                                       @Valid @RequestBody TransferEligibilityCheckRequest request) {
         return TransferEligibilityResponse.from(eligibility.check(new TransferEligibilityRequest(
                 new OwnerId(subject), new AccountId(request.sourceAccountId()),
-                new AccountNumber(request.destinationAccountNumber()), request.amount(), request.currency())));
+                destinationNumber(request), request.amount(), request.currency())));
+    }
+
+    private static @Nullable AccountNumber destinationNumber(TransferEligibilityCheckRequest request) {
+        String number = request.destinationAccountNumber();
+        return number == null ? null : new AccountNumber(number);
     }
 }

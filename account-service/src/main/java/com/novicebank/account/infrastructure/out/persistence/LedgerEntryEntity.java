@@ -1,5 +1,6 @@
 package com.novicebank.account.infrastructure.out.persistence;
 
+import com.novicebank.account.domain.ledger.Counterparty;
 import com.novicebank.account.domain.ledger.Direction;
 import com.novicebank.account.domain.ledger.EntryType;
 import com.novicebank.account.domain.ledger.LedgerEntry;
@@ -50,8 +51,11 @@ class LedgerEntryEntity {
     @Column(name = "balance_after", precision = 19, scale = 4)
     private BigDecimal balanceAfter;
 
-    @Column(name = "counterparty_account_number", length = 12)
+    @Column(name = "counterparty_account_number", length = 20)
     private String counterpartyAccountNumber;
+
+    @Column(name = "counterparty_bank_code", length = 8)
+    private String counterpartyBankCode;
 
     @Column(name = "posted_at", nullable = false)
     private Instant postedAt;
@@ -70,7 +74,15 @@ class LedgerEntryEntity {
         entity.currency = entry.amount().currency().getCurrencyCode();
         entity.sequence = entry.sequence();
         entity.balanceAfter = entry.balanceAfter() == null ? null : entry.balanceAfter().amount();
-        entity.counterpartyAccountNumber = entry.counterparty() == null ? null : entry.counterparty().value();
+        switch (entry.counterparty()) {
+            case Counterparty.Internal internal -> entity.counterpartyAccountNumber = internal.accountNumber().value();
+            case Counterparty.External external -> {
+                entity.counterpartyAccountNumber = external.maskedAccountNumber();
+                entity.counterpartyBankCode = external.bankCode();
+            }
+            case null -> {
+            }
+        }
         entity.postedAt = transaction.postedAt();
         return entity;
     }

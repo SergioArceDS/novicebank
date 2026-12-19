@@ -298,7 +298,8 @@ class CreateTransferIT extends ApiIntegrationTest {
         accountService.respondWithStatus(500);
         UUID id = createTransfer(newCustomer(), UUID.randomUUID(), "10.00");
 
-        assertThat(output.getOut()).contains("Transfer " + id + " accepted as PENDING").doesNotContain(DESTINATION);
+        assertThat(output.getOut()).contains("Transfer " + id + " accepted as PENDING (INTERNAL)")
+                .doesNotContain(DESTINATION);
     }
 
     private long transfersOf(String initiator) {

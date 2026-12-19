@@ -17,7 +17,7 @@ public record PostInternalTransferCommand(
         AccountNumber destinationAccountNumber,
         BigDecimal amount,
         String currency,
-        @Nullable String description) {
+        @Nullable String description) implements LedgerCommand {
 
     public PostInternalTransferCommand {
         Objects.requireNonNull(messageId, "messageId");

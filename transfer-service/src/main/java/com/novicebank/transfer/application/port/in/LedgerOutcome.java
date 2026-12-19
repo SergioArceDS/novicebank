@@ -12,7 +12,10 @@ public record LedgerOutcome(UUID messageId, Kind kind, TransferId transferId, @N
 
     public enum Kind {
         POSTED,
-        REJECTED
+        REJECTED,
+        FUNDS_RESERVED,
+        FUNDS_CAPTURED,
+        FUNDS_RELEASED
     }
 
     public LedgerOutcome {
@@ -25,8 +28,8 @@ public record LedgerOutcome(UUID messageId, Kind kind, TransferId transferId, @N
         }
     }
 
-    public static LedgerOutcome posted(UUID messageId, TransferId transferId, Instant occurredAt) {
-        return new LedgerOutcome(messageId, Kind.POSTED, transferId, null, occurredAt);
+    public static LedgerOutcome of(UUID messageId, Kind kind, TransferId transferId, Instant occurredAt) {
+        return new LedgerOutcome(messageId, kind, transferId, null, occurredAt);
     }
 
     public static LedgerOutcome rejected(UUID messageId, TransferId transferId, String reason, Instant occurredAt) {

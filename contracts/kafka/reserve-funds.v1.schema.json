@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ReserveFunds v1",
+  "description": "Topic ledger.commands.v1, key transferId. Order from transfer-service to hold funds in the source account of an interbank transfer.",
+  "allOf": [{ "$ref": "envelope.schema.json" }],
+  "properties": {
+    "type": { "const": "ReserveFunds" },
+    "schemaVersion": { "const": 1 },
+    "payload": {
+      "type": "object",
+      "required": ["transferId", "initiatorId", "sourceAccountId", "amount", "currency"],
+      "properties": {
+        "transferId": { "$ref": "envelope.schema.json#/$defs/uuid" },
+        "initiatorId": { "$ref": "envelope.schema.json#/$defs/customerId" },
+        "sourceAccountId": { "$ref": "envelope.schema.json#/$defs/uuid" },
+        "amount": { "$ref": "envelope.schema.json#/$defs/amount" },
+        "currency": { "$ref": "envelope.schema.json#/$defs/currency" }
+      }
+    }
+  }
+}

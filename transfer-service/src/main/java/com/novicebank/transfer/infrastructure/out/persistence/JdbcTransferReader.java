@@ -25,8 +25,8 @@ import java.util.UUID;
 class JdbcTransferReader implements TransferReader {
 
     private static final String SELECT_TRANSFERS = """
-            SELECT id, type, status, source_account_id, destination_account_number_masked, amount, currency,
-                   description, rejection_reason, created_at, completed_at
+            SELECT id, type, status, source_account_id, destination_bank_code, destination_account_number_masked,
+                   amount, currency, description, rejection_reason, created_at, completed_at
             FROM transfer
             WHERE initiator_id = :initiator
             """;
@@ -77,6 +77,7 @@ class JdbcTransferReader implements TransferReader {
                 resultSet.getString("type"),
                 resultSet.getString("status"),
                 resultSet.getObject("source_account_id", UUID.class),
+                resultSet.getString("destination_bank_code"),
                 resultSet.getString("destination_account_number_masked"),
                 resultSet.getBigDecimal("amount").toPlainString(),
                 resultSet.getString("currency"),

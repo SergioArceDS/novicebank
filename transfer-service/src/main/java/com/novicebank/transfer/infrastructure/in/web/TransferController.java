@@ -5,7 +5,6 @@ import com.novicebank.transfer.application.port.in.CreateTransferUseCase;
 import com.novicebank.transfer.application.port.in.IdempotencyKey;
 import com.novicebank.transfer.application.port.in.IdempotentResult;
 import com.novicebank.transfer.application.port.in.TransferView;
-import com.novicebank.transfer.domain.transfer.AccountNumber;
 import com.novicebank.transfer.domain.transfer.CustomerId;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
@@ -37,7 +36,7 @@ class TransferController {
                                             @Valid @RequestBody CreateTransferRequest request) {
         IdempotentResult<TransferView> result = createTransfer.create(new CreateTransferCommand(
                 new IdempotencyKey(idempotencyKey), new CustomerId(subject), request.sourceAccountId(),
-                new AccountNumber(request.destinationAccountNumber()), request.amount(), request.currency(),
+                request.destination(), request.amount(), request.currency(),
                 request.description()));
         TransferView transfer = result.value();
         return ApiHeaders.markReplayed(

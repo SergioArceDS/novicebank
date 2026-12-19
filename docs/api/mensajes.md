@@ -102,7 +102,7 @@ Topic `ledger.events.v1`. La orden no superó las validaciones de account-servic
 
 ## Mensajes de la fase 4
 
-Especificados en [UC-07](../casos-de-uso/UC-07-transferencia-interbancaria.md). Sus JSON Schema se añadirán con la implementación.
+Especificados en [UC-07](../casos-de-uso/UC-07-transferencia-interbancaria.md), con sus JSON Schema en `contracts/kafka/`.
 
 ### `ReserveFunds`
 
@@ -146,7 +146,7 @@ Topic `ledger.commands.v1`. La red aceptó el pago: convertir la reserva en un a
 }
 ```
 
-El destino viaja enmascarado porque account-service solo lo necesita para el extracto.
+El destino viaja enmascarado porque account-service solo lo necesita para el extracto. `counterpartyBankCode` es un BIC de 8 caracteres y `counterpartyAccountNumberMasked` tiene entre 2 y 16 asteriscos seguidos de los 4 últimos dígitos.
 
 ### `FundsCaptured`
 
@@ -169,7 +169,7 @@ Topic `ledger.events.v1`. El dinero salió de la cuenta del cliente.
 
 ### Motivos de `LedgerCommandRejected`
 
-`ReserveFunds` se rechaza con los motivos de la cuenta de origen de UC-05. `CaptureFunds` y `ReleaseFunds` no se rechazan nunca por reglas de negocio: una reserva activa garantiza los fondos. Una incoherencia, como capturar una reserva liberada, va al DLT con una alerta (RF-07.24).
+`ReserveFunds` se rechaza con los motivos de la cuenta de origen de UC-05. `CaptureFunds` y `ReleaseFunds` no se rechazan nunca por reglas de negocio: una reserva activa garantiza los fondos. Una incoherencia, como capturar una reserva liberada o recibir una orden para una transferencia sin reserva, no cambia nada: va al DLT sin reintentos, con un log de alerta y la métrica `ledger.commands.inconsistent` (RF-07.24).
 
 ## Mensajes de la fase 5
 

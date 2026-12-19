@@ -1,5 +1,6 @@
 package com.novicebank.transfer.infrastructure.out.messaging;
 
+import com.novicebank.transfer.application.port.out.SagaTracing;
 import io.micrometer.tracing.Span;
 import io.micrometer.tracing.Tracer;
 import io.micrometer.tracing.propagation.Propagator;
@@ -12,7 +13,7 @@ import java.util.Map;
 import java.util.function.Supplier;
 
 @Component
-class TraceContext {
+class TraceContext implements SagaTracing {
 
     static final String TRACEPARENT = "traceparent";
 
@@ -24,7 +25,8 @@ class TraceContext {
         this.propagator = propagator;
     }
 
-    @Nullable String currentTraceparent() {
+    @Override
+    public @Nullable String currentTraceparent() {
         Tracer currentTracer = tracer.getIfAvailable();
         Propagator currentPropagator = propagator.getIfAvailable();
         Span span = currentTracer == null ? null : currentTracer.currentSpan();
@@ -36,7 +38,8 @@ class TraceContext {
         return carrier.get(TRACEPARENT);
     }
 
-    <T> T continueTrace(@Nullable String traceparent, String spanName, Supplier<T> action) {
+    @Override
+    public <T> T continueTrace(@Nullable String traceparent, String spanName, Supplier<T> action) {
         Tracer currentTracer = tracer.getIfAvailable();
         Propagator currentPropagator = propagator.getIfAvailable();
         if (traceparent == null || currentTracer == null || currentPropagator == null) {

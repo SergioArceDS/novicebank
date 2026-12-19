@@ -26,3 +26,6 @@ Un ADR documenta una decisión importante: el contexto, lo que se eligió, las a
 | [0020](0020-reintento-en-el-gateway-solo-ante-conexion-rechazada.md) | Reintento en el gateway solo para GET con conexión rechazada | Aceptado |
 | [0021](0021-deteccion-de-consumidores-kafka-caidos.md) | Detección de consumidores de Kafka caídos en 15 s | Aceptado |
 | [0022](0022-avisos-por-correo-con-mailpit.md) | Avisos por correo con Mailpit y direcciones desde Keycloak | Aceptado |
+| [0023](0023-simulador-de-la-red-interbancaria.md) | Simulador de la red interbancaria en memoria y con API de control para las pruebas | Aceptado |
+| [0024](0024-instruccion-de-pago-interbancario.md) | Número de cuenta externo en una instrucción de pago temporal | Aceptado |
+| [0025](0025-auditoria-de-la-resolucion-manual.md) | Resolución manual auditada en una tabla y contrastada con la red | Aceptado |

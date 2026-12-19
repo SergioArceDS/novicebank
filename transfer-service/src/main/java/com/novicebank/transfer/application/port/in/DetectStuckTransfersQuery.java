@@ -4,5 +4,5 @@ import java.time.Duration;
 
 public interface DetectStuckTransfersQuery {
 
-    StuckTransfers pendingLongerThan(Duration threshold);
+    StuckTransfers inProgressLongerThan(Duration threshold);
 }

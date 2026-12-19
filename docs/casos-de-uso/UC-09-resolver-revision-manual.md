@@ -176,11 +176,22 @@ Escenario: CA-09.7 Auditoría
 - **Sin datos de más:** el operador ve el número de destino enmascarado. Si necesita el completo para hablar con el otro banco, la referencia (`transferId`) basta para que el otro banco lo identifique.
 - **Contraste con la red:** el sistema nunca devuelve el dinero de un pago que la red confirma, aunque lo pida un operador.
 
+## Notas técnicas
+
+- **Dónde queda la decisión:** en la propia transferencia, en las columnas `resolved_by`, `resolution_decision`, `resolution_note` y `resolved_at` (migración V5). Cada intento, aceptado o rechazado, queda además en `manual_review_audit_event`, sin la nota. El diseño está en el [ADR 0025](../adr/0025-auditoria-de-la-resolucion-manual.md).
+- **Orden de las comprobaciones:** primero la idempotencia (una repetición con la misma clave devuelve la respuesta original sin consultar la red), después que la transferencia exista y esté en `MANUAL_REVIEW`, después la red y, por último, la transacción que aplica la decisión con la fila bloqueada. Los errores de validación no consultan la red ni dejan evento de auditoría.
+- **Qué respuestas de la red contradicen la decisión:** solo `ACCEPTED` ante `DISCARD` y `REJECTED` ante `CONFIRM`. Un `404` (la red no conoce el pago), `PROCESSING`, un timeout o el circuito abierto cuentan como flujo 4c. La resolución nunca reenvía el pago.
+- **El `409` de conflicto con la red** lleva la propiedad `networkStatus` con la respuesta de la red, por ejemplo `ACCEPTED`.
+- **La lista** se ordena por la fecha de entrada en revisión (`status_changed_at`) y el identificador, con un índice parcial sobre las transferencias en `MANUAL_REVIEW`. El cursor es opaco, como en el resto de listados.
+- **Al aplicar la decisión** se borra `payment_instruction` ([ADR 0024](../adr/0024-instruccion-de-pago-interbancario.md)) y la transferencia sigue el mismo camino que una respuesta definitiva de la red: `CaptureFunds` o `ReleaseFunds` en el outbox y estado final al llegar el evento de account-service.
+- **Mínimo privilegio:** transfer-service exige `OPERATOR` en `/api/*/manual-reviews/**` y `CUSTOMER` en el resto de `/api/**`, así que un operador tampoco puede consultar transferencias de clientes.
+
 ## Tareas de implementación
 
-- [ ] Rol `OPERATOR` en la configuración de seguridad de transfer-service y ruta `/api/v1/manual-reviews/**` en el gateway.
-- [ ] Consulta paginada de la lista de revisión manual.
-- [ ] Caso de uso de resolución con idempotencia, consulta previa a la red y registro de la decisión.
-- [ ] Columnas o tabla de resolución: operador, decisión, nota y fecha.
-- [ ] Evento de auditoría de cada resolución.
-- [ ] Pruebas de integración para CA-09.1, CA-09.2, CA-09.5 a CA-09.7, y de punta a punta para CA-09.3 y CA-09.4.
+- [x] Rol `OPERATOR` en la configuración de seguridad de transfer-service y ruta `/api/v1/manual-reviews/**` en el gateway.
+- [x] Consulta paginada de la lista de revisión manual.
+- [x] Caso de uso de resolución con idempotencia, consulta previa a la red y registro de la decisión.
+- [x] Columnas o tabla de resolución: operador, decisión, nota y fecha.
+- [x] Evento de auditoría de cada resolución.
+- [x] Pruebas de integración para CA-09.1, CA-09.2, CA-09.5 a CA-09.7.
+- [x] Pruebas de punta a punta para CA-09.3 y CA-09.4.

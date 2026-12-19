@@ -20,6 +20,6 @@ class TransferApplicationIT extends ApiIntegrationTest {
     @Test
     void appliesAllFlywayMigrations() {
         assertThat(jdbc.sql("SELECT count(*) FROM flyway_schema_history WHERE success").query(Integer.class).single())
-                .isEqualTo(1);
+                .isEqualTo(5);
     }
 }

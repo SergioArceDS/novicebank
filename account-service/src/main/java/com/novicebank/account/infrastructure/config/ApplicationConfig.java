@@ -2,6 +2,7 @@ package com.novicebank.account.infrastructure.config;
 
 import com.novicebank.account.domain.account.AccountOpeningPolicy;
 import com.novicebank.account.domain.ledger.DemoDepositPolicy;
+import com.novicebank.account.domain.transfer.InterbankTransferPolicy;
 import com.novicebank.account.domain.transfer.InternalTransferPolicy;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -42,5 +43,10 @@ class ApplicationConfig {
     @Bean
     InternalTransferPolicy internalTransferPolicy() {
         return new InternalTransferPolicy();
+    }
+
+    @Bean
+    InterbankTransferPolicy interbankTransferPolicy() {
+        return new InterbankTransferPolicy();
     }
 }

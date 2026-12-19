@@ -10,12 +10,12 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
 @Documented
-@Target({ElementType.FIELD, ElementType.PARAMETER, ElementType.RECORD_COMPONENT})
+@Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)
-@Constraint(validatedBy = AccountNumberFormatValidator.class)
-@interface AccountNumberFormat {
+@Constraint(validatedBy = ConsistentDestinationValidator.class)
+@interface ConsistentDestination {
 
-    String message() default "must have 12 digits and a valid check digit";
+    String message() default "the destination does not match the transfer type";
 
     Class<?>[] groups() default {};
 

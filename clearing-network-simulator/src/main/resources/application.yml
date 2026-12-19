@@ -1,0 +1,51 @@
+spring:
+  application:
+    name: clearing-network-simulator
+  threads:
+    virtual:
+      enabled: true
+  jackson:
+    default-property-inclusion: non_null
+
+server:
+  port: ${SERVER_PORT:8090}
+  address: ${SERVER_ADDRESS:127.0.0.1}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health, info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  info:
+    env:
+      enabled: true
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING_PROBABILITY:1.0}
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTLP_TRACES_ENDPOINT:http://localhost:4318/v1/traces}
+  otlp:
+    metrics:
+      export:
+        url: ${OTLP_METRICS_ENDPOINT:http://localhost:4318/v1/metrics}
+
+info:
+  service:
+    name: clearing-network-simulator
+
+novicebank:
+  simulator:
+    participant-banks: ${SIMULATOR_PARTICIPANT_BANKS:NOVBNK01,ACMEBK01,GLOBBK02,NORDBK03}
+    lost-response-delay: ${SIMULATOR_LOST_RESPONSE_DELAY:5s}
+    random-faults:
+      unavailable-rate: ${SIMULATOR_UNAVAILABLE_RATE:0}
+      lost-response-rate: ${SIMULATOR_LOST_RESPONSE_RATE:0}
+      delay-rate: ${SIMULATOR_DELAY_RATE:0}
+      max-delay: ${SIMULATOR_MAX_DELAY:2s}

@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FundsCaptured v1",
+  "description": "Topic ledger.events.v1, key transferId. The money left the customer account.",
+  "allOf": [{ "$ref": "envelope.schema.json" }],
+  "properties": {
+    "type": { "const": "FundsCaptured" },
+    "schemaVersion": { "const": 1 },
+    "payload": {
+      "type": "object",
+      "required": ["transferId", "ledgerTransactionId", "sourceAccountId", "amount", "currency", "postedAt"],
+      "properties": {
+        "transferId": { "$ref": "envelope.schema.json#/$defs/uuid" },
+        "ledgerTransactionId": { "$ref": "envelope.schema.json#/$defs/uuid" },
+        "sourceAccountId": { "$ref": "envelope.schema.json#/$defs/uuid" },
+        "amount": { "$ref": "envelope.schema.json#/$defs/amount" },
+        "currency": { "$ref": "envelope.schema.json#/$defs/currency" },
+        "postedAt": { "$ref": "envelope.schema.json#/$defs/instant" }
+      }
+    }
+  }
+}

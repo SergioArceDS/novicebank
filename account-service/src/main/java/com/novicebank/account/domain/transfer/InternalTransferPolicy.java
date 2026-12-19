@@ -3,6 +3,7 @@ package com.novicebank.account.domain.transfer;
 import com.novicebank.account.domain.account.Account;
 import com.novicebank.account.domain.account.AccountPosting;
 import com.novicebank.account.domain.account.AccountStatus;
+import com.novicebank.account.domain.ledger.Counterparty;
 import com.novicebank.account.domain.ledger.Direction;
 import com.novicebank.account.domain.ledger.EntryType;
 import com.novicebank.account.domain.ledger.LedgerEntry;
@@ -61,8 +62,8 @@ public final class InternalTransferPolicy {
         return LedgerTransaction.postForTransfer(TransactionType.INTERNAL_TRANSFER, transferId,
                 description == null || description.isBlank() ? DEFAULT_DESCRIPTION : description, postedAt, List.of(
                         LedgerEntry.forCustomerAccount(source.id(), EntryType.TRANSFER_OUT, Direction.DEBIT, money,
-                                debit, destination.number()),
+                                debit, new Counterparty.Internal(destination.number())),
                         LedgerEntry.forCustomerAccount(destination.id(), EntryType.TRANSFER_IN, Direction.CREDIT,
-                                money, credit, source.number())));
+                                money, credit, new Counterparty.Internal(source.number()))));
     }
 }

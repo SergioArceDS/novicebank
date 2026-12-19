@@ -99,7 +99,15 @@ class JpaAccountRepository implements AccountRepository, SystemAccountRepository
 
     @Override
     public AccountId fundingAccountFor(Currency currency) {
-        String systemCode = "FUNDING_" + currency.getCurrencyCode();
+        return systemAccount("FUNDING_" + currency.getCurrencyCode());
+    }
+
+    @Override
+    public AccountId clearingAccountFor(Currency currency) {
+        return systemAccount("CLEARING_" + currency.getCurrencyCode());
+    }
+
+    private AccountId systemAccount(String systemCode) {
         return repository.findIdBySystemCode(systemCode)
                 .map(AccountId::new)
                 .orElseThrow(() -> new IllegalStateException("Missing system account " + systemCode));

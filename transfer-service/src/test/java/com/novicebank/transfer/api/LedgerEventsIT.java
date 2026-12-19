@@ -66,7 +66,7 @@ class LedgerEventsIT extends ApiIntegrationTest {
         sendLedgerEvent(rejectedEvent(UUID.randomUUID(), id, "INSUFFICIENT_FUNDS"));
 
         await().atMost(TIMEOUT).until(() -> output.getOut()
-                .contains("Ignored a REJECTED outcome for transfer " + id + ", which is already COMPLETED"));
+                .contains("Ignored a REJECTED outcome for INTERNAL transfer " + id + ", which is COMPLETED"));
         assertThat(statusOf(id)).isEqualTo("COMPLETED");
         assertThat(row(id).get("rejection_reason")).isNull();
     }

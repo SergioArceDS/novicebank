@@ -27,7 +27,7 @@ Queries travel over HTTP and money-moving commands over Kafka, with a transactio
 
 ## Tech stack
 
-Java 21 · Spring Boot 4.2 · Spring Cloud 2026.0 (Gateway, Eureka, LoadBalancer) · Resilience4j · PostgreSQL 18 · Apache Kafka 4.4 (KRaft) · Keycloak 26 · Flyway · OpenTelemetry with Grafana · JUnit 5, Testcontainers, WireMock and ArchUnit · Docker Compose
+Java 21 · Spring Boot 4.2 · Spring Cloud 2026.0 (Gateway, Eureka, LoadBalancer) · Resilience4j · PostgreSQL 18 · Apache Kafka 4.4 (KRaft) · Keycloak 26 · Flyway · OpenTelemetry with Grafana · JUnit 5, Testcontainers and ArchUnit · Docker Compose
 
 ## Roadmap
 
@@ -39,8 +39,8 @@ Each phase ends with a Git tag (`phase-0`, `phase-1`, …) so you can follow how
 | 1. Accounts | Open accounts, demo deposits, balances and statements, secured with JWT | ✅ Done |
 | 2. Internal transfers | Kafka, outbox, inbox, idempotency, concurrency control and distributed tracing | ✅ Done |
 | 3. Edge | Gateway, Eureka, two account instances, load balancing, retries and circuit breaker | ✅ Done |
-| 4. Interbank transfers | Saga, compensation and reconciliation | ⏳ Next |
-| 5. Operations | Email notifications, rate limiting, dashboards and load tests | Planned |
+| 4. Interbank transfers | Saga, compensation, reconciliation and manual review against a simulated network | ✅ Done |
+| 5. Operations | Email notifications, rate limiting, dashboards and load tests | ⏳ Next |
 | 6. Deployment | Kubernetes, then AWS | Planned |
 
 ## Getting started
@@ -78,7 +78,7 @@ To also start Kafka UI: `docker compose --profile tools up -d`.
 ./mvnw verify
 ```
 
-On Windows PowerShell: `.\mvnw.cmd verify`. Integration tests start PostgreSQL and Kafka with Testcontainers, and the end-to-end tests in `e2e-tests` also start Keycloak and run the packaged jars: discovery-server, two account-service instances, transfer-service and the gateway, which every request goes through. Docker must be running.
+On Windows PowerShell: `.\mvnw.cmd verify`. Integration tests start PostgreSQL and Kafka with Testcontainers, and the end-to-end tests in `e2e-tests` also start Keycloak and run the packaged jars: discovery-server, two account-service instances, transfer-service, the gateway, which every request goes through, and the clearing network simulator. Docker must be running.
 
 ### 4. Run the services
 
@@ -87,11 +87,12 @@ On Windows PowerShell: `.\mvnw.cmd verify`. Integration tests start PostgreSQL a
 java -jar discovery-server/target/discovery-server-0.1.0-SNAPSHOT.jar
 java -jar account-service/target/account-service-0.1.0-SNAPSHOT.jar
 SERVER_PORT=8084 java -jar account-service/target/account-service-0.1.0-SNAPSHOT.jar
+java -jar clearing-network-simulator/target/clearing-network-simulator-0.1.0-SNAPSHOT.jar
 java -jar transfer-service/target/transfer-service-0.1.0-SNAPSHOT.jar
 java -jar api-gateway/target/api-gateway-0.1.0-SNAPSHOT.jar
 ```
 
-Run each process in its own terminal, starting with discovery-server: the others register with it. The second account-service instance is optional and only changes the port; on PowerShell, set `$env:SERVER_PORT=8084` before `java -jar`. Each service applies its Flyway migrations on startup and reads its database credentials from `.env`.
+Run each process in its own terminal, starting with discovery-server: the others register with it. Start the clearing network simulator before transfer-service: otherwise its first calls are refused and open the circuit breaker towards the network for a few seconds. The second account-service instance is optional and only changes the port; on PowerShell, set `$env:SERVER_PORT=8084` before `java -jar`. Each service applies its Flyway migrations on startup and reads its database credentials from `.env`.
 
 Every request goes through the gateway on port 8080. The service ports stay open for debugging. CORS is closed by default: to call the API from a browser, start the gateway with `GATEWAY_CORS_ALLOWED_ORIGINS` (for example, `http://localhost:5173`).
 
@@ -103,6 +104,7 @@ Every request goes through the gateway on port 8080. The service ports stay open
 | Eureka dashboard | http://localhost:8761 |
 | account-service | http://localhost:8081 and http://localhost:8084 |
 | transfer-service | http://localhost:8082 |
+| clearing-network-simulator | http://127.0.0.1:8090 (its `/admin` API has no authentication, so it only listens on the loopback interface) |
 | Keycloak admin console | http://localhost:8180 (user `admin`, password from `.env`) |
 | Grafana | http://localhost:3000 |
 | Kafka UI (`tools` profile) | http://localhost:8085 |
@@ -157,6 +159,41 @@ curl -s "http://localhost:8080/api/v1/transfers?status=COMPLETED" -H "Authorizat
 
 The `POST` answers `202 Accepted` with the transfer `PENDING` and a `Location` header. account-service posts it in the ledger through Kafka, and a moment later the transfer is `COMPLETED` or `REJECTED` with its reason. While it is `PENDING`, the query answers with `Retry-After: 1`. In Grafana (Explore, Tempo) the whole flow appears as a single trace across the gateway and both services.
 
+### Try an interbank transfer
+
+An interbank transfer adds `type` and the destination bank code. The account number is the beneficiary's at the other bank (6 to 20 digits):
+
+```bash
+curl -s -i -X POST http://localhost:8080/api/v1/transfers \
+  -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d "{\"type\":\"INTERBANK\",\"sourceAccountId\":\"$ACCOUNT\",\"destinationBankCode\":\"ACMEBK01\",\"destinationAccountNumber\":\"40021937\",\"amount\":\"250.00\",\"currency\":\"USD\"}"
+```
+
+The funds are reserved first, so `availableBalance` drops while `balance` stays until the network accepts the payment. The simulator decides by the last digits of the account number:
+
+| Ends in | The network | The transfer |
+|---|---|---|
+| `9001` | Rejects it: the account does not exist | `REJECTED` with `BENEFICIARY_ACCOUNT_NOT_FOUND`, funds released |
+| `9002` | Accepts it but the answer is lost | `CONFIRMATION_UNKNOWN`, then reconciled to `COMPLETED` |
+| `9003` | Loses the first delivery | `CONFIRMATION_UNKNOWN`, resent with the same reference, then `COMPLETED` |
+| `9004` | Never decides | `MANUAL_REVIEW` when the reconciliation window (15 min) runs out |
+| `9005` | Answers `503` | Stays `FUNDS_RESERVED` and is retried |
+| Anything else | Accepts it | `COMPLETED` |
+
+To see the manual review without waiting 15 minutes, start transfer-service with `NOVICEBANK_RECONCILIATION_WINDOW=40s`. Then, with a token of `oscar` in `OPERATOR_TOKEN`:
+
+```bash
+curl -s http://localhost:8080/api/v1/manual-reviews -H "Authorization: Bearer $OPERATOR_TOKEN"
+
+curl -s -X POST http://localhost:8080/api/v1/manual-reviews/$TRANSFER/resolution \
+  -H "Authorization: Bearer $OPERATOR_TOKEN" -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"decision":"CONFIRM","note":"Beneficiary bank confirmed the credit by phone."}'
+```
+
+`CONFIRM` captures the funds and `DISCARD` releases them. Before applying the decision, transfer-service asks the network again and answers `409` if the network has already decided otherwise. The simulator's `/admin` API can settle a pending payment or cut the network off; it is documented in [UC-07](docs/casos-de-uso/UC-07-transferencia-interbancaria.md).
+
 ## Repository layout
 
 ```text
@@ -169,6 +206,7 @@ novicebank/
 ├── api-gateway/           single entry point
 ├── account-service/
 ├── transfer-service/
+├── clearing-network-simulator/ simulated external interbank network
 ├── e2e-tests/             end-to-end tests against the packaged services
 └── compose.yaml
 ```

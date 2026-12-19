@@ -23,6 +23,11 @@ class GatewayRoutes {
         return serviceRoute("transfers", "/api/v1/transfers/**", "transfer-service");
     }
 
+    @Bean
+    RouterFunction<ServerResponse> manualReviewRoutes() {
+        return serviceRoute("manual-reviews", "/api/v1/manual-reviews/**", "transfer-service");
+    }
+
     private static RouterFunction<ServerResponse> serviceRoute(String id, String pathPattern, String serviceId) {
         return route(id)
                 .route(path(pathPattern), http())

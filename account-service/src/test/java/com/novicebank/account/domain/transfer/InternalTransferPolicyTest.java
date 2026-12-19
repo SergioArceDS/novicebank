@@ -5,6 +5,7 @@ import com.novicebank.account.domain.account.AccountId;
 import com.novicebank.account.domain.account.AccountNumber;
 import com.novicebank.account.domain.account.AccountStatus;
 import com.novicebank.account.domain.account.OwnerId;
+import com.novicebank.account.domain.ledger.Counterparty;
 import com.novicebank.account.domain.ledger.Direction;
 import com.novicebank.account.domain.ledger.EntryType;
 import com.novicebank.account.domain.ledger.LedgerEntry;
@@ -135,8 +136,10 @@ class InternalTransferPolicyTest {
         assertThat(transaction.entries())
                 .extracting(LedgerEntry::accountId, LedgerEntry::type, LedgerEntry::direction, LedgerEntry::counterparty)
                 .containsExactly(
-                        tuple(source.id(), EntryType.TRANSFER_OUT, Direction.DEBIT, destination.number()),
-                        tuple(destination.id(), EntryType.TRANSFER_IN, Direction.CREDIT, source.number()));
+                        tuple(source.id(), EntryType.TRANSFER_OUT, Direction.DEBIT,
+                                new Counterparty.Internal(destination.number())),
+                        tuple(destination.id(), EntryType.TRANSFER_IN, Direction.CREDIT,
+                                new Counterparty.Internal(source.number())));
         assertThat(source.balance()).isEqualTo(usd("850.00"));
         assertThat(destination.balance()).isEqualTo(usd("150.00"));
         assertThat(transaction.entries()).extracting(LedgerEntry::balanceAfter)

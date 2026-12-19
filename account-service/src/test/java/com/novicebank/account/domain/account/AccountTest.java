@@ -101,6 +101,79 @@ class AccountTest {
         assertThatThrownBy(() -> frozen.debit(usd("10.00"))).isInstanceOf(AccountNotActiveException.class);
     }
 
+    @Test
+    void holdsReduceTheAvailableBalanceWithoutTouchingTheBalance() {
+        Account account = restored(AccountStatus.ACTIVE, "100.00", "0.00", 3);
+
+        account.placeHold(usd("60.00"));
+
+        assertThat(account.balance()).isEqualTo(usd("100.00"));
+        assertThat(account.heldBalance()).isEqualTo(usd("60.00"));
+        assertThat(account.availableBalance()).isEqualTo(usd("40.00"));
+        assertThat(account.lastSequence()).isEqualTo(3);
+    }
+
+    @Test
+    void neverHoldsMoreThanTheAvailableBalance() {
+        Account account = restored(AccountStatus.ACTIVE, "100.00", "30.00", 3);
+
+        assertThatThrownBy(() -> account.placeHold(usd("70.01"))).isInstanceOf(IllegalStateException.class);
+        assertThat(account.heldBalance()).isEqualTo(usd("30.00"));
+    }
+
+    @Test
+    void rejectsHoldsWhenTheAccountIsNotActive() {
+        Account frozen = restored(AccountStatus.FROZEN, "100.00", "0.00", 1);
+
+        assertThatThrownBy(() -> frozen.placeHold(usd("10.00"))).isInstanceOf(AccountNotActiveException.class);
+    }
+
+    @Test
+    void capturingAHoldDebitsTheBalanceAndIncreasesTheSequence() {
+        Account account = restored(AccountStatus.ACTIVE, "100.00", "60.00", 3);
+
+        AccountPosting posting = account.captureHold(usd("60.00"));
+
+        assertThat(posting).isEqualTo(new AccountPosting(4, usd("40.00")));
+        assertThat(account.heldBalance()).isEqualTo(Money.zero(USD));
+        assertThat(account.availableBalance()).isEqualTo(usd("40.00"));
+    }
+
+    @Test
+    void capturesAHoldEvenAfterTheAccountWasFrozen() {
+        Account frozen = restored(AccountStatus.FROZEN, "100.00", "60.00", 3);
+
+        frozen.captureHold(usd("60.00"));
+
+        assertThat(frozen.balance()).isEqualTo(usd("40.00"));
+    }
+
+    @Test
+    void releasingAHoldRestoresTheAvailableBalanceWithoutAPosting() {
+        Account frozen = restored(AccountStatus.FROZEN, "100.00", "60.00", 3);
+
+        frozen.releaseHold(usd("60.00"));
+
+        assertThat(frozen.balance()).isEqualTo(usd("100.00"));
+        assertThat(frozen.availableBalance()).isEqualTo(usd("100.00"));
+        assertThat(frozen.lastSequence()).isEqualTo(3);
+    }
+
+    @Test
+    void neverSettlesMoreThanTheHeldBalance() {
+        Account account = restored(AccountStatus.ACTIVE, "100.00", "20.00", 3);
+
+        assertThatThrownBy(() -> account.captureHold(usd("20.01"))).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> account.releaseHold(usd("20.01"))).isInstanceOf(IllegalStateException.class);
+        assertThat(account.balance()).isEqualTo(usd("100.00"));
+        assertThat(account.heldBalance()).isEqualTo(usd("20.00"));
+    }
+
+    private static Account restored(AccountStatus status, String balance, String held, long lastSequence) {
+        return Account.restore(AccountId.newId(), new AccountNumber("482019375518"), new OwnerId("alice"), USD, NOW,
+                status, usd(balance), usd(held), lastSequence);
+    }
+
     private static Account newAccount() {
         return Account.open(AccountId.newId(), new AccountNumber("482019375518"), new OwnerId("alice"), USD, NOW);
     }

@@ -43,7 +43,7 @@ class JdbcIdempotencyStore implements IdempotencyStore {
                             VALUES (:owner, :operation, :key, :requestHash, :createdAt)
                             ON CONFLICT (owner_id, operation, idempotency_key) DO NOTHING
                             """)
-                    .param("owner", claim.owner().value())
+                    .param("owner", claim.ownerId())
                     .param("operation", claim.operation())
                     .param("key", claim.key().value())
                     .param("requestHash", claim.requestHash())
@@ -66,7 +66,7 @@ class JdbcIdempotencyStore implements IdempotencyStore {
                         WHERE owner_id = :owner AND operation = :operation AND idempotency_key = :key
                           AND result IS NOT NULL
                         """)
-                .param("owner", claim.owner().value())
+                .param("owner", claim.ownerId())
                 .param("operation", claim.operation())
                 .param("key", claim.key().value())
                 .query((resultSet, rowNumber) -> new StoredIdempotentResult<>(
@@ -82,7 +82,7 @@ class JdbcIdempotencyStore implements IdempotencyStore {
                         WHERE owner_id = :owner AND operation = :operation AND idempotency_key = :key
                         """)
                 .param("result", jsonMapper.writeValueAsString(result))
-                .param("owner", claim.owner().value())
+                .param("owner", claim.ownerId())
                 .param("operation", claim.operation())
                 .param("key", claim.key().value())
                 .update();

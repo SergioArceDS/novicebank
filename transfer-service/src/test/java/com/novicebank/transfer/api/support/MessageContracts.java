@@ -25,7 +25,13 @@ public final class MessageContracts {
     private static final Map<String, String> SCHEMAS = Map.of(
             "PostInternalTransfer", "post-internal-transfer.v1.schema.json",
             "InternalTransferPosted", "internal-transfer-posted.v1.schema.json",
-            "LedgerCommandRejected", "ledger-command-rejected.v1.schema.json");
+            "LedgerCommandRejected", "ledger-command-rejected.v1.schema.json",
+            "ReserveFunds", "reserve-funds.v1.schema.json",
+            "FundsReserved", "funds-reserved.v1.schema.json",
+            "CaptureFunds", "capture-funds.v1.schema.json",
+            "FundsCaptured", "funds-captured.v1.schema.json",
+            "ReleaseFunds", "release-funds.v1.schema.json",
+            "FundsReleased", "funds-released.v1.schema.json");
     private static final String BASE_IRI = "https://contracts.novicebank.invalid/kafka/";
     private static final SchemaRegistry REGISTRY = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12,
             registry -> registry.schemas(MessageContracts::read));

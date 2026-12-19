@@ -56,12 +56,12 @@ Son configurables por variable de entorno. Estos son sus valores por defecto:
 | [UC-04](UC-04-consultar-extracto.md) | Consultar el extracto | 1 | account | Implementado |
 | [UC-05](UC-05-transferencia-interna.md) | Transferir a otra cuenta de NoviceBank | 2 | transfer, account | Implementado |
 | [UC-06](UC-06-consultar-transferencias.md) | Consultar transferencias | 2 | transfer | Implementado |
-| [UC-07](UC-07-transferencia-interbancaria.md) | Transferir a otro banco | 4 | transfer, account, red externa | Especificado |
-| [UC-08](UC-08-conciliar-transferencia.md) | Conciliar una transferencia sin confirmar | 4 | transfer, red externa | Especificado |
-| [UC-09](UC-09-resolver-revision-manual.md) | Resolver una transferencia en revisión manual | 4 | transfer, red externa | Especificado |
+| [UC-07](UC-07-transferencia-interbancaria.md) | Transferir a otro banco | 4 | transfer, account, red externa | Implementado |
+| [UC-08](UC-08-conciliar-transferencia.md) | Conciliar una transferencia sin confirmar | 4 | transfer, red externa | Implementado |
+| [UC-09](UC-09-resolver-revision-manual.md) | Resolver una transferencia en revisión manual | 4 | transfer, red externa | Implementado |
 | [UC-10](UC-10-avisos-por-correo.md) | Avisar por correo de las transferencias | 5 | notification, transfer | Especificado |
 
-Los casos de las fases 4 y 5 se especificaron al cerrar la fase 3, con lo aprendido hasta entonces. Pasarán a `Implementado` al terminar su fase.
+Los casos de las fases 4 y 5 se especificaron al cerrar la fase 3, con lo aprendido hasta entonces. UC-10 pasará a `Implementado` al terminar la fase 5.
 
 ## Requisitos no funcionales comunes
 

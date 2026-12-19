@@ -16,12 +16,13 @@ record StatementEntryResponse(
         String balanceAfter,
         String description,
         @Nullable String counterpartyAccountNumber,
+        @Nullable String counterpartyBankCode,
         @Nullable UUID transferId,
         Instant postedAt) {
 
     static StatementEntryResponse from(StatementEntryView view) {
         return new StatementEntryResponse(view.id(), view.sequence(), view.type(), view.direction(), view.amount(),
                 view.currency(), view.balanceAfter(), view.description(), view.counterpartyAccountNumber(),
-                view.transferId(), view.postedAt());
+                view.counterpartyBankCode(), view.transferId(), view.postedAt());
     }
 }
