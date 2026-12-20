@@ -54,18 +54,36 @@ usd_account_of() {
     echo "$account"
 }
 
-instances=$(curl -sf -H "Accept: application/json" "$EUREKA_URL/eureka/apps/ACCOUNT-SERVICE" \
-    | grep -o '"status":"UP"' | wc -l) || fail "Eureka does not know ACCOUNT-SERVICE"
-[ "$instances" -eq 2 ] || fail "Eureka has $instances account-service instances UP, expected 2"
+account_instances_up() {
+    curl -s -H "Accept: application/json" "$EUREKA_URL/eureka/apps/ACCOUNT-SERVICE" \
+        | grep -o '"status":"UP"' | wc -l || true
+}
+
+instances=0
+for _ in $(seq 1 60); do
+    instances=$(account_instances_up)
+    [ "$instances" -eq 2 ] && break
+    sleep 1
+done
+[ "$instances" -eq 2 ] || fail "Eureka has $instances account-service instances UP after 60 s, expected 2"
 pass "Eureka has the two account-service instances UP"
 
 alice=$(token_for alice)
 bob=$(token_for bob)
 [ -n "$alice" ] && [ -n "$bob" ] || fail "Keycloak did not issue tokens for alice and bob"
 
+status_code=""
+for _ in $(seq 1 60); do
+    status_code=$(curl -s -o /dev/null -w '%{http_code}' "$GATEWAY_URL/api/v1/accounts" \
+        -H "Authorization: Bearer $alice" || true)
+    [ "$status_code" = "200" ] && break
+    sleep 1
+done
+[ "$status_code" = "200" ] || fail "The gateway answered $status_code to GET /api/v1/accounts after 60 s"
+
 source_account=$(usd_account_of "$alice")
 destination_account=$(usd_account_of "$bob")
-[ -n "$source_account" ] && [ -n "$destination_account" ] || fail "Could not find or open USD accounts"
+[ -n "$source_account" ] && [ -n "$destination_account" ] || fail "Could not find or open USD accounts: $(api GET /api/v1/accounts "$alice")"
 pass "The gateway routes account requests with a valid token"
 
 api POST "/api/v1/accounts/$source_account/demo-deposits" "$alice" \
