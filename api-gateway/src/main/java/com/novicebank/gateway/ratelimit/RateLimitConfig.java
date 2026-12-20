@@ -21,8 +21,13 @@ class RateLimitConfig {
     private static final String TRANSFERS_PATH = "/api/v1/transfers";
 
     @Bean
-    RateLimitFilter rateLimitFilter(RateLimitProperties properties, CurrentTrace currentTrace, MeterRegistry meters) {
-        Clock clock = Clock.systemUTC();
+    Clock rateLimitClock() {
+        return Clock.systemUTC();
+    }
+
+    @Bean
+    RateLimitFilter rateLimitFilter(RateLimitProperties properties, CurrentTrace currentTrace, MeterRegistry meters,
+                                    Clock clock) {
         return new RateLimitFilter(List.of(
                 rule("transfer-creation", RequestPredicates.POST(TRANSFERS_PATH), properties.transferCreation(),
                         clock, meters),

@@ -29,7 +29,7 @@ import java.time.Duration;
         "spring.security.oauth2.resourceserver.jwt.issuer-uri=" + TestTokens.ISSUER
 })
 @AutoConfigureTracing
-@Import(CapturedLogs.class)
+@Import({CapturedLogs.class, FrozenClock.class})
 public abstract class GatewayIntegrationTest {
 
     protected static final String ALLOWED_ORIGIN = "https://app.novicebank.test";
