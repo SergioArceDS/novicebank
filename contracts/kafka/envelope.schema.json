@@ -29,6 +29,12 @@
     "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
     "customerId": { "type": "string", "minLength": 1, "maxLength": 255 },
     "reason": { "type": "string", "pattern": "^[A-Z][A-Z_]{0,59}$" },
-    "bankCode": { "type": "string", "description": "8-character BIC.", "pattern": "^[A-Z]{6}[A-Z0-9]{2}$" }
+    "bankCode": { "type": "string", "description": "8-character BIC.", "pattern": "^[A-Z]{6}[A-Z0-9]{2}$" },
+    "transferType": { "type": "string", "enum": ["INTERNAL", "INTERBANK"] },
+    "maskedAccountNumber": {
+      "type": "string",
+      "description": "Account number masked down to its last 4 digits.",
+      "pattern": "^\\*{2,16}[0-9]{4}$"
+    }
   }
 }

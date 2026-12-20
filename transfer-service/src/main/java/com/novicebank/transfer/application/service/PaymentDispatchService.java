@@ -1,6 +1,7 @@
 package com.novicebank.transfer.application.service;
 
 import com.novicebank.transfer.application.port.in.DispatchPaymentsUseCase;
+import com.novicebank.transfer.application.port.in.NetworkConcurrency;
 import com.novicebank.transfer.application.port.out.ClearingNetwork;
 import com.novicebank.transfer.application.port.out.NetworkAnswer;
 import com.novicebank.transfer.application.port.out.PaymentOrder;
@@ -35,10 +36,11 @@ class PaymentDispatchService implements DispatchPaymentsUseCase {
     private final SagaTracing tracing;
     private final TransactionOperations transactions;
     private final Clock clock;
+    private final InFlightWork inFlight;
 
     PaymentDispatchService(InterbankPayments payments, ClearingNetwork network, TransferRepository transfers,
                            NetworkRetryPolicy policy, SagaTracing tracing, TransactionOperations transactions,
-                           Clock clock) {
+                           Clock clock, NetworkConcurrency concurrency) {
         this.payments = payments;
         this.network = network;
         this.transfers = transfers;
@@ -46,13 +48,18 @@ class PaymentDispatchService implements DispatchPaymentsUseCase {
         this.tracing = tracing;
         this.transactions = transactions;
         this.clock = clock;
+        this.inFlight = new InFlightWork("payment-dispatch", concurrency.maxDispatchesInFlight());
     }
 
     @Override
     public int dispatchDue(int batchSize, Duration claimLease) {
-        List<PaymentOrder> orders = payments.claim(TransferStatus.FUNDS_RESERVED, batchSize, claimLease);
-        ConcurrentBatch.forEach(orders, order -> "the payment of transfer " + order.reference().value(),
-                this::dispatch);
+        int wanted = Math.min(batchSize, inFlight.freeSlots());
+        if (wanted == 0) {
+            return 0;
+        }
+        List<PaymentOrder> orders = payments.claim(TransferStatus.FUNDS_RESERVED, wanted, claimLease);
+        orders.forEach(order -> inFlight.start(order,
+                started -> "the payment of transfer " + started.reference().value(), this::dispatch));
         return orders.size();
     }
 

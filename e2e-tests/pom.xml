@@ -69,6 +69,18 @@
         </dependency>
         <dependency>
             <groupId>com.novicebank</groupId>
+            <artifactId>notification-service</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope>
+            <exclusions>
+                <exclusion>
+                    <groupId>*</groupId>
+                    <artifactId>*</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+        <dependency>
+            <groupId>com.novicebank</groupId>
             <artifactId>clearing-network-simulator</artifactId>
             <version>${project.version}</version>
             <scope>test</scope>
@@ -136,6 +148,7 @@
                         <e2e.account-service.jar>${project.basedir}/../account-service/target/account-service-${project.version}.jar</e2e.account-service.jar>
                         <e2e.transfer-service.jar>${project.basedir}/../transfer-service/target/transfer-service-${project.version}.jar</e2e.transfer-service.jar>
                         <e2e.api-gateway.jar>${project.basedir}/../api-gateway/target/api-gateway-${project.version}.jar</e2e.api-gateway.jar>
+                        <e2e.notification-service.jar>${project.basedir}/../notification-service/target/notification-service-${project.version}.jar</e2e.notification-service.jar>
                         <e2e.clearing-network-simulator.jar>${project.basedir}/../clearing-network-simulator/target/clearing-network-simulator-${project.version}.jar</e2e.clearing-network-simulator.jar>
                         <e2e.infrastructure.dir>${project.basedir}/../infrastructure</e2e.infrastructure.dir>
                         <e2e.work.dir>${project.build.directory}/e2e</e2e.work.dir>

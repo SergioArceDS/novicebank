@@ -114,6 +114,7 @@ Todas las respuestas de error usan `Content-Type: application/problem+json`:
 | 405 | `METHOD_NOT_ALLOWED` | Método HTTP no admitido |
 | 409 | `IDEMPOTENCY_REQUEST_IN_PROGRESS` | Petición duplicada todavía en curso |
 | 422 | `IDEMPOTENCY_KEY_REUSED` | La clave ya se usó con otro contenido |
+| 429 | `TOO_MANY_REQUESTS` | El usuario superó su límite de peticiones en el gateway. `Retry-After` indica cuántos segundos esperar ([ADR 0026](../adr/0026-limite-de-peticiones-por-usuario-en-el-gateway.md)) |
 | 500 | `INTERNAL_ERROR` | Error no previsto |
 | 503 | `SERVICE_UNAVAILABLE` | Una dependencia necesaria no responde |
 | 504 | `GATEWAY_TIMEOUT` | El servicio no respondió a tiempo al gateway. La orden pudo ejecutarse: hay que consultar el resultado o repetir con la misma `Idempotency-Key` |

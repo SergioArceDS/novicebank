@@ -5,6 +5,7 @@ import org.springframework.boot.micrometer.tracing.test.autoconfigure.AutoConfig
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import tools.jackson.databind.JsonNode;
@@ -20,11 +21,15 @@ import java.time.Duration;
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = {
         "eureka.client.enabled=false",
         "management.tracing.export.otlp.enabled=false",
+        "management.logging.export.otlp.enabled=false",
         "spring.http.clients.read-timeout=1s",
         "novicebank.gateway.cors.allowed-origins=https://app.novicebank.test",
+        "novicebank.gateway.rate-limit.general.period=1h",
+        "novicebank.gateway.rate-limit.transfer-creation.period=1h",
         "spring.security.oauth2.resourceserver.jwt.issuer-uri=" + TestTokens.ISSUER
 })
 @AutoConfigureTracing
+@Import(CapturedLogs.class)
 public abstract class GatewayIntegrationTest {
 
     protected static final String ALLOWED_ORIGIN = "https://app.novicebank.test";

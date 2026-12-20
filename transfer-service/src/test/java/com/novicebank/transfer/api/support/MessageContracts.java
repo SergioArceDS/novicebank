@@ -22,16 +22,19 @@ public final class MessageContracts {
 
     private static final Path DIRECTORY = Path.of(System.getProperty("novicebank.contracts.dir", "../contracts"))
             .resolve("kafka").toAbsolutePath().normalize();
-    private static final Map<String, String> SCHEMAS = Map.of(
-            "PostInternalTransfer", "post-internal-transfer.v1.schema.json",
-            "InternalTransferPosted", "internal-transfer-posted.v1.schema.json",
-            "LedgerCommandRejected", "ledger-command-rejected.v1.schema.json",
-            "ReserveFunds", "reserve-funds.v1.schema.json",
-            "FundsReserved", "funds-reserved.v1.schema.json",
-            "CaptureFunds", "capture-funds.v1.schema.json",
-            "FundsCaptured", "funds-captured.v1.schema.json",
-            "ReleaseFunds", "release-funds.v1.schema.json",
-            "FundsReleased", "funds-released.v1.schema.json");
+    private static final Map<String, String> SCHEMAS = Map.ofEntries(
+            Map.entry("PostInternalTransfer", "post-internal-transfer.v1.schema.json"),
+            Map.entry("InternalTransferPosted", "internal-transfer-posted.v1.schema.json"),
+            Map.entry("LedgerCommandRejected", "ledger-command-rejected.v1.schema.json"),
+            Map.entry("ReserveFunds", "reserve-funds.v1.schema.json"),
+            Map.entry("FundsReserved", "funds-reserved.v1.schema.json"),
+            Map.entry("CaptureFunds", "capture-funds.v1.schema.json"),
+            Map.entry("FundsCaptured", "funds-captured.v1.schema.json"),
+            Map.entry("ReleaseFunds", "release-funds.v1.schema.json"),
+            Map.entry("FundsReleased", "funds-released.v1.schema.json"),
+            Map.entry("TransferCompleted", "transfer-completed.v1.schema.json"),
+            Map.entry("TransferRejected", "transfer-rejected.v1.schema.json"),
+            Map.entry("TransferUnderReview", "transfer-under-review.v1.schema.json"));
     private static final String BASE_IRI = "https://contracts.novicebank.invalid/kafka/";
     private static final SchemaRegistry REGISTRY = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12,
             registry -> registry.schemas(MessageContracts::read));

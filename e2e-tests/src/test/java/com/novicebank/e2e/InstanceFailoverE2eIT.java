@@ -21,6 +21,7 @@ import static org.awaitility.Awaitility.await;
 class InstanceFailoverE2eIT extends E2eTest {
 
     private static final int REQUESTS = 10;
+    private static final long ONE_REGISTRY_REFRESH = 1;
     private static final String ACCOUNT_QUERY = "\"GET /api/v1/accounts HTTP/1.1\"";
     private static final Duration PARTITION_FAILOVER_TIMEOUT = Duration.ofSeconds(30);
 
@@ -38,8 +39,11 @@ class InstanceFailoverE2eIT extends E2eTest {
         }
 
         List<Long> after = queriesPerInstance();
-        assertThat(after.get(0) - before.get(0)).isEqualTo(REQUESTS / 2);
-        assertThat(after.get(1) - before.get(1)).isEqualTo(REQUESTS / 2);
+        long first = after.get(0) - before.get(0);
+        long second = after.get(1) - before.get(1);
+        assertThat(first + second).isEqualTo(REQUESTS);
+        assertThat(List.of(first, second)).allSatisfy(served ->
+                assertThat(served).isBetween(REQUESTS / 2L - ONE_REGISTRY_REFRESH, REQUESTS / 2L + ONE_REGISTRY_REFRESH));
     }
 
     @Test

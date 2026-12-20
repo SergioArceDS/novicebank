@@ -19,7 +19,7 @@ Every pattern in the project solves a problem the domain already has, and every 
 | `account-service` | Accounts, balances, fund holds and the double-entry ledger |
 | `transfer-service` | Transfer lifecycle, HTTP idempotency and saga orchestration |
 | `notification-service` | Email notifications to customers, built from events |
-| `api-gateway` | Single entry point: routing, JWT validation, CORS and, in phase 5, rate limiting |
+| `api-gateway` | Single entry point: routing, JWT validation, CORS and per-user rate limiting |
 | `discovery-server` | Eureka service registry |
 | `clearing-network-simulator` | Simulated external interbank network |
 
@@ -40,8 +40,8 @@ Each phase ends with a Git tag (`phase-0`, `phase-1`, …) so you can follow how
 | 2. Internal transfers | Kafka, outbox, inbox, idempotency, concurrency control and distributed tracing | ✅ Done |
 | 3. Edge | Gateway, Eureka, two account instances, load balancing, retries and circuit breaker | ✅ Done |
 | 4. Interbank transfers | Saga, compensation, reconciliation and manual review against a simulated network | ✅ Done |
-| 5. Operations | Email notifications, rate limiting, dashboards and load tests | ⏳ Next |
-| 6. Deployment | Kubernetes, then AWS | Planned |
+| 5. Operations | Email notifications, rate limiting, dashboards and load tests | ✅ Done |
+| 6. Deployment | Kubernetes, then AWS | ⏳ Next |
 
 ## Getting started
 
@@ -78,7 +78,7 @@ To also start Kafka UI: `docker compose --profile tools up -d`.
 ./mvnw verify
 ```
 
-On Windows PowerShell: `.\mvnw.cmd verify`. Integration tests start PostgreSQL and Kafka with Testcontainers, and the end-to-end tests in `e2e-tests` also start Keycloak and run the packaged jars: discovery-server, two account-service instances, transfer-service, the gateway, which every request goes through, and the clearing network simulator. Docker must be running.
+On Windows PowerShell: `.\mvnw.cmd verify`. Integration tests start PostgreSQL and Kafka with Testcontainers (plus Mailpit for notification-service), and the end-to-end tests in `e2e-tests` also start Keycloak and Mailpit and run the packaged jars: discovery-server, two account-service instances, transfer-service, notification-service, the gateway, which every request goes through, and the clearing network simulator. Docker must be running.
 
 ### 4. Run the services
 
@@ -89,12 +89,13 @@ java -jar account-service/target/account-service-0.1.0-SNAPSHOT.jar
 SERVER_PORT=8084 java -jar account-service/target/account-service-0.1.0-SNAPSHOT.jar
 java -jar clearing-network-simulator/target/clearing-network-simulator-0.1.0-SNAPSHOT.jar
 java -jar transfer-service/target/transfer-service-0.1.0-SNAPSHOT.jar
+java -jar notification-service/target/notification-service-0.1.0-SNAPSHOT.jar
 java -jar api-gateway/target/api-gateway-0.1.0-SNAPSHOT.jar
 ```
 
 Run each process in its own terminal, starting with discovery-server: the others register with it. Start the clearing network simulator before transfer-service: otherwise its first calls are refused and open the circuit breaker towards the network for a few seconds. The second account-service instance is optional and only changes the port; on PowerShell, set `$env:SERVER_PORT=8084` before `java -jar`. Each service applies its Flyway migrations on startup and reads its database credentials from `.env`.
 
-Every request goes through the gateway on port 8080. The service ports stay open for debugging. CORS is closed by default: to call the API from a browser, start the gateway with `GATEWAY_CORS_ALLOWED_ORIGINS` (for example, `http://localhost:5173`).
+Every request goes through the gateway on port 8080. The service ports stay open for debugging. CORS is closed by default: to call the API from a browser, start the gateway with `GATEWAY_CORS_ALLOWED_ORIGINS` (for example, `http://localhost:5173`). Each user can make 120 requests per minute and create 10 transfers per minute; beyond that, the gateway answers `429` with `Retry-After`. Tune it with `GATEWAY_RATE_LIMIT_CAPACITY` and `GATEWAY_TRANSFER_CREATION_LIMIT_CAPACITY`.
 
 ### Local endpoints
 
@@ -104,9 +105,11 @@ Every request goes through the gateway on port 8080. The service ports stay open
 | Eureka dashboard | http://localhost:8761 |
 | account-service | http://localhost:8081 and http://localhost:8084 |
 | transfer-service | http://localhost:8082 |
+| notification-service | http://localhost:8083 (Actuator only: it has no public API) |
 | clearing-network-simulator | http://127.0.0.1:8090 (its `/admin` API has no authentication, so it only listens on the loopback interface) |
 | Keycloak admin console | http://localhost:8180 (user `admin`, password from `.env`) |
-| Grafana | http://localhost:3000 |
+| Grafana | http://localhost:3000 (NoviceBank folder: service health and business) |
+| Mailpit (test emails) | http://localhost:8025 (SMTP on `localhost:1025`) |
 | Kafka UI (`tools` profile) | http://localhost:8085 |
 | PostgreSQL | `localhost:5432` |
 | Kafka | `localhost:9092` |
@@ -200,14 +203,16 @@ curl -s -X POST http://localhost:8080/api/v1/manual-reviews/$TRANSFER/resolution
 novicebank/
 ├── docs/                  architecture, ADRs, API conventions and use cases (Spanish)
 ├── contracts/             JSON Schema of the Kafka messages
-├── infrastructure/        PostgreSQL, Kafka and Keycloak setup, scripts
+├── infrastructure/        PostgreSQL, Kafka, Keycloak and Grafana setup, scripts
 ├── architecture-rules/    shared ArchUnit rules for the hexagonal services
 ├── discovery-server/      Eureka service registry
 ├── api-gateway/           single entry point
 ├── account-service/
 ├── transfer-service/
+├── notification-service/ email notices built from transfer events
 ├── clearing-network-simulator/ simulated external interbank network
 ├── e2e-tests/             end-to-end tests against the packaged services
+├── load-tests/            Gatling load tests (`load` profile)
 └── compose.yaml
 ```
 
@@ -220,3 +225,4 @@ novicebank/
 | [Use cases](docs/casos-de-uso/README.md) | Requirements and acceptance criteria per phase |
 | [API conventions](docs/api/convenciones.md) | Authentication, money, idempotency, errors and pagination |
 | [Messages](docs/api/mensajes.md) | Kafka topics and contracts |
+| [Load tests](docs/pruebas-de-carga.md) | How to run them, results and resilience tuning |

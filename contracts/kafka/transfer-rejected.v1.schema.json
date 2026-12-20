@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TransferRejected v1",
+  "description": "Topic transfer.events.v1, key transferId. The transfer reached REJECTED and its funds are available again. Never carries the full destination account number nor email addresses.",
+  "allOf": [
+    { "$ref": "envelope.schema.json" },
+    { "properties": { "payload": { "$ref": "#/$defs/bankCodeOnlyForInterbank" } } }
+  ],
+  "properties": {
+    "type": { "const": "TransferRejected" },
+    "schemaVersion": { "const": 1 },
+    "payload": {
+      "type": "object",
+      "required": ["transferId", "type", "initiatorId", "sourceAccountId", "destinationAccountNumberMasked", "amount",
+        "currency", "reason", "rejectedAt"],
+      "properties": {
+        "transferId": { "$ref": "envelope.schema.json#/$defs/uuid" },
+        "type": { "$ref": "envelope.schema.json#/$defs/transferType" },
+        "initiatorId": { "$ref": "envelope.schema.json#/$defs/customerId" },
+        "sourceAccountId": { "$ref": "envelope.schema.json#/$defs/uuid" },
+        "destinationAccountNumberMasked": { "$ref": "envelope.schema.json#/$defs/maskedAccountNumber" },
+        "destinationBankCode": { "$ref": "envelope.schema.json#/$defs/bankCode" },
+        "amount": { "$ref": "envelope.schema.json#/$defs/amount" },
+        "currency": { "$ref": "envelope.schema.json#/$defs/currency" },
+        "reason": { "$ref": "envelope.schema.json#/$defs/reason" },
+        "rejectedAt": { "$ref": "envelope.schema.json#/$defs/instant" }
+      }
+    }
+  },
+  "$defs": {
+    "bankCodeOnlyForInterbank": {
+      "if": { "properties": { "type": { "const": "INTERBANK" } } },
+      "then": { "required": ["destinationBankCode"] },
+      "else": { "not": { "required": ["destinationBankCode"] } }
+    }
+  }
+}

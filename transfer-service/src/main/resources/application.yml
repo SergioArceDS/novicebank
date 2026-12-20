@@ -7,6 +7,11 @@ spring:
     loadbalancer:
       cache:
         enabled: false
+  task:
+    scheduling:
+      pool:
+        size: 6
+      thread-name-prefix: scheduling-
   threads:
     virtual:
       enabled: true
@@ -20,7 +25,6 @@ spring:
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
     consumer:
-      group-id: transfer-service
       auto-offset-reset: earliest
       properties:
         session.timeout.ms: 15000
@@ -80,12 +84,12 @@ resilience4j:
         permitted-number-of-calls-in-half-open-state: 2
       clearingNetwork:
         sliding-window-type: COUNT_BASED
-        sliding-window-size: 10
+        sliding-window-size: 20
         minimum-number-of-calls: 5
         failure-rate-threshold: 50
         wait-duration-in-open-state: 10s
         automatic-transition-from-open-to-half-open-enabled: true
-        permitted-number-of-calls-in-half-open-state: 2
+        permitted-number-of-calls-in-half-open-state: 5
   retry:
     retry-aspect-order: 2
     instances:
@@ -110,6 +114,10 @@ resilience4j:
         max-wait-duration: 500ms
 
 management:
+  metrics:
+    distribution:
+      slo:
+        http.server.requests: 25ms,50ms,100ms,250ms,500ms,1s,2500ms,5s
   endpoints:
     web:
       exposure:
@@ -129,6 +137,10 @@ management:
       export:
         otlp:
           endpoint: ${OTLP_TRACES_ENDPOINT:http://localhost:4318/v1/traces}
+    logging:
+      export:
+        otlp:
+          endpoint: ${OTLP_LOGS_ENDPOINT:http://localhost:4318/v1/logs}
   otlp:
     metrics:
       export:
@@ -160,6 +172,8 @@ novicebank:
     dispatch-interval: 250ms
     reconciliation-interval: 1s
     batch-size: 10
+    max-dispatches-in-flight: 15
+    max-queries-in-flight: 5
     claim-lease: 30s
     dispatch-retry-delay: 10s
     first-query-delay: ${NOVICEBANK_RECONCILIATION_FIRST_QUERY_DELAY:5s}
@@ -172,6 +186,7 @@ novicebank:
   messaging:
     ledger-commands-topic: ledger.commands.v1
     ledger-events-topic: ledger.events.v1
+    transfer-events-topic: transfer.events.v1
     dead-letter-suffix: -dlt
     outbox-poll-interval: 250ms
     outbox-batch-size: 100

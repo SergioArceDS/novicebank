@@ -1,0 +1,171 @@
+{
+  "uid": "novicebank-business",
+  "title": "NoviceBank · Negocio",
+  "description": "Transferencias, revisiones manuales, avisos por correo y peticiones rechazadas por el límite del gateway.",
+  "tags": ["novicebank"],
+  "timezone": "browser",
+  "editable": true,
+  "graphTooltip": 1,
+  "refresh": "30s",
+  "schemaVersion": 41,
+  "time": { "from": "now-1h", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Aceptadas",
+      "description": "Órdenes aceptadas como PENDING en el periodo elegido.",
+      "datasource": { "type": "loki", "uid": "loki" },
+      "gridPos": { "h": 5, "w": 5, "x": 0, "y": 0 },
+      "fieldConfig": { "defaults": { "unit": "short", "noValue": "0", "color": { "mode": "fixed", "fixedColor": "blue" } }, "overrides": [] },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "colorMode": "value", "graphMode": "none" },
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "instant",
+          "expr": "sum(count_over_time({service_name=\"transfer-service\"} |= \"accepted as PENDING\" [$__range]))"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Revisión por plazo",
+      "description": "Transferencias que agotaron la ventana de conciliación sin respuesta definitiva de la red (UC-08). Aproximado: Prometheus extrapola los contadores en los extremos del periodo.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 5, "w": 5, "x": 5, "y": 0 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "0",
+          "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "orange", "value": 1 }] }
+        },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "colorMode": "value", "graphMode": "none" },
+      "targets": [
+        { "refId": "A", "instant": true, "expr": "round(sum(increase(transfers_manual_review_total[$__range])))" }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Atascadas ahora",
+      "description": "Transferencias que llevan demasiado tiempo en un estado intermedio, según el vigilante de transfer-service.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 5, "w": 5, "x": 10, "y": 0 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "0",
+          "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "red", "value": 1 }] }
+        },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "colorMode": "value", "graphMode": "none" },
+      "targets": [{ "refId": "A", "instant": true, "expr": "sum(transfers_stuck)" }]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Avisos fallidos",
+      "description": "Avisos por correo que se dieron por perdidos tras 24 horas de reintentos. Aproximado: Prometheus extrapola los contadores en los extremos del periodo.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 5, "w": 4, "x": 15, "y": 0 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "0",
+          "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "red", "value": 1 }] }
+        },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "colorMode": "value", "graphMode": "none" },
+      "targets": [
+        { "refId": "A", "instant": true, "expr": "round(sum(increase(notifications_failed_total[$__range])))" }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Rechazos 429",
+      "description": "Peticiones rechazadas por el límite de peticiones por usuario del gateway. Aproximado: Prometheus extrapola los contadores en los extremos del periodo.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 5, "w": 5, "x": 19, "y": 0 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "0",
+          "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "orange", "value": 1 }] }
+        },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "colorMode": "value", "graphMode": "none" },
+      "targets": [
+        {
+          "refId": "A",
+          "instant": true,
+          "expr": "round(sum(increase(gateway_rate_limit_rejected_total[$__range])))"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Transferencias por estado alcanzado",
+      "interval": "1m",
+      "description": "Cambios de estado registrados por transfer-service, agrupados por el estado nuevo.",
+      "datasource": { "type": "loki", "uid": "loki" },
+      "gridPos": { "h": 9, "w": 12, "x": 0, "y": 5 },
+      "fieldConfig": { "defaults": { "unit": "short", "custom": { "drawStyle": "bars", "fillOpacity": 80, "stacking": { "mode": "normal" } } }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (status) (count_over_time({service_name=\"transfer-service\"} |~ \"^Transfer [0-9a-f-]+ (accepted as|is now) [A-Z_]+\" | regexp \"^Transfer [0-9a-f-]+ (accepted as|is now) (?P<status>[A-Z_]+)\" [$__interval]))",
+          "legendFormat": "{{status}}"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Avisos por correo por resultado",
+      "interval": "1m",
+      "datasource": { "type": "loki", "uid": "loki" },
+      "gridPos": { "h": 9, "w": 12, "x": 12, "y": 5 },
+      "fieldConfig": { "defaults": { "unit": "short", "custom": { "drawStyle": "bars", "fillOpacity": 80, "stacking": { "mode": "normal" } } }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (result) (count_over_time({service_name=\"notification-service\"} |~ \"is now (SENT|SKIPPED|FAILED)\" | regexp \"is now (?P<result>SENT|SKIPPED|FAILED)\" [$__interval]))",
+          "legendFormat": "{{result}}"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Peticiones rechazadas por límite",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 14 },
+      "fieldConfig": { "defaults": { "unit": "reqps", "min": 0 }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (limit) (rate(gateway_rate_limit_rejected_total[$__rate_interval]))",
+          "legendFormat": "{{limit}}"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "logs",
+      "title": "Alertas",
+      "description": "Líneas ALERT de los servicios: transferencias en revisión manual por plazo, atascadas o avisos fallidos.",
+      "datasource": { "type": "loki", "uid": "loki" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 14 },
+      "options": { "showTime": true, "wrapLogMessage": true, "sortOrder": "Descending", "enableLogDetails": true },
+      "targets": [{ "refId": "A", "expr": "{service_name=~\".+\"} |= \"ALERT:\"" }]
+    }
+  ]
+}

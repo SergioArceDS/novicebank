@@ -24,6 +24,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = {
         "eureka.client.enabled=false",
         "management.tracing.export.otlp.enabled=false",
+        "management.logging.export.otlp.enabled=false",
         "spring.security.oauth2.resourceserver.jwt.issuer-uri=" + TestTokens.ISSUER
 })
 class UnavailableServiceIT {

@@ -1,0 +1,12 @@
+apiVersion: 1
+
+providers:
+  - name: NoviceBank
+    folder: NoviceBank
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 10
+    options:
+      path: /otel-lgtm/novicebank-dashboards
+      foldersFromFilesStructure: false

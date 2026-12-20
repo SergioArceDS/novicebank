@@ -15,6 +15,8 @@ public abstract class E2eTest {
 
     protected static final Duration TIMEOUT = Duration.ofMinutes(2);
 
+    private static final String EMAIL_DOMAIN = "@novicebank.test";
+
     protected static E2eEnvironment environment;
     protected static Customer alice;
     protected static Customer bob;
@@ -41,6 +43,8 @@ public abstract class E2eTest {
             assertThat(Customer.issuedTokens())
                     .as("access tokens in the %s log", logFile.getFileName())
                     .noneMatch(log::contains);
+            assertThat(log).as("email addresses in the %s log", logFile.getFileName())
+                    .doesNotContain(EMAIL_DOMAIN);
         }
     }
 }

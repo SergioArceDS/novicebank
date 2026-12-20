@@ -4,7 +4,7 @@ import java.util.Objects;
 
 public record CustomerId(String value) {
 
-    private static final int MAX_LENGTH = 255;
+    public static final int MAX_LENGTH = 255;
 
     public CustomerId {
         Objects.requireNonNull(value, "value");

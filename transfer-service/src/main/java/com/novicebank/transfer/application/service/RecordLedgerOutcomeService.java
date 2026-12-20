@@ -4,6 +4,7 @@ import com.novicebank.transfer.application.port.in.LedgerOutcome;
 import com.novicebank.transfer.application.port.in.RecordLedgerOutcomeUseCase;
 import com.novicebank.transfer.application.port.out.Inbox;
 import com.novicebank.transfer.application.port.out.PaymentInstructionRepository;
+import com.novicebank.transfer.application.port.out.TransferEvents;
 import com.novicebank.transfer.application.port.out.TransferRepository;
 import com.novicebank.transfer.domain.transfer.Transfer;
 import com.novicebank.transfer.domain.transfer.TransferType;
@@ -24,13 +25,16 @@ class RecordLedgerOutcomeService implements RecordLedgerOutcomeUseCase {
     private final Inbox inbox;
     private final TransferRepository transfers;
     private final PaymentInstructionRepository paymentInstructions;
+    private final TransferEvents events;
     private final Clock clock;
 
     RecordLedgerOutcomeService(Inbox inbox, TransferRepository transfers,
-                               PaymentInstructionRepository paymentInstructions, Clock clock) {
+                               PaymentInstructionRepository paymentInstructions, TransferEvents events,
+                               Clock clock) {
         this.inbox = inbox;
         this.transfers = transfers;
         this.paymentInstructions = paymentInstructions;
+        this.events = events;
         this.clock = clock;
     }
 
@@ -57,8 +61,18 @@ class RecordLedgerOutcomeService implements RecordLedgerOutcomeUseCase {
         if (outcome.kind() == LedgerOutcome.Kind.REJECTED && transfer.type() == TransferType.INTERBANK) {
             paymentInstructions.deleteByTransferId(transfer.id());
         }
+        announce(transfer, outcome);
         AfterCommit.run(() -> log.info("Transfer {} is now {}{}", transfer.id().value(), transfer.status(),
                 transfer.rejectionReason() == null ? "" : " (" + transfer.rejectionReason() + ")"));
+    }
+
+    private void announce(Transfer transfer, LedgerOutcome outcome) {
+        switch (transfer.status()) {
+            case COMPLETED -> events.completed(transfer, outcome.creditedAccount());
+            case REJECTED -> events.rejected(transfer);
+            default -> {
+            }
+        }
     }
 
     private boolean apply(LedgerOutcome outcome, Transfer transfer) {

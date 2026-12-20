@@ -1,5 +1,6 @@
 package com.novicebank.gateway.route;
 
+import com.novicebank.gateway.ratelimit.RateLimitFilter;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.servlet.function.RouterFunction;
@@ -14,23 +15,25 @@ import static org.springframework.cloud.gateway.server.mvc.predicate.GatewayRequ
 class GatewayRoutes {
 
     @Bean
-    RouterFunction<ServerResponse> accountRoutes() {
-        return serviceRoute("accounts", "/api/v1/accounts/**", "account-service");
+    RouterFunction<ServerResponse> accountRoutes(RateLimitFilter rateLimit) {
+        return serviceRoute("accounts", "/api/v1/accounts/**", "account-service", rateLimit);
     }
 
     @Bean
-    RouterFunction<ServerResponse> transferRoutes() {
-        return serviceRoute("transfers", "/api/v1/transfers/**", "transfer-service");
+    RouterFunction<ServerResponse> transferRoutes(RateLimitFilter rateLimit) {
+        return serviceRoute("transfers", "/api/v1/transfers/**", "transfer-service", rateLimit);
     }
 
     @Bean
-    RouterFunction<ServerResponse> manualReviewRoutes() {
-        return serviceRoute("manual-reviews", "/api/v1/manual-reviews/**", "transfer-service");
+    RouterFunction<ServerResponse> manualReviewRoutes(RateLimitFilter rateLimit) {
+        return serviceRoute("manual-reviews", "/api/v1/manual-reviews/**", "transfer-service", rateLimit);
     }
 
-    private static RouterFunction<ServerResponse> serviceRoute(String id, String pathPattern, String serviceId) {
+    private static RouterFunction<ServerResponse> serviceRoute(String id, String pathPattern, String serviceId,
+                                                               RateLimitFilter rateLimit) {
         return route(id)
                 .route(path(pathPattern), http())
+                .filter(rateLimit)
                 .filter(new RetryOnRefusedConnection())
                 .filter(lb(serviceId))
                 .build();

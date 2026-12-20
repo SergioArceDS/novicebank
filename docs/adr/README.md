@@ -29,3 +29,7 @@ Un ADR documenta una decisión importante: el contexto, lo que se eligió, las a
 | [0023](0023-simulador-de-la-red-interbancaria.md) | Simulador de la red interbancaria en memoria y con API de control para las pruebas | Aceptado |
 | [0024](0024-instruccion-de-pago-interbancario.md) | Número de cuenta externo en una instrucción de pago temporal | Aceptado |
 | [0025](0025-auditoria-de-la-resolucion-manual.md) | Resolución manual auditada en una tabla y contrastada con la red | Aceptado |
+| [0026](0026-limite-de-peticiones-por-usuario-en-el-gateway.md) | Límite de peticiones por usuario en el gateway con un token bucket propio en memoria | Aceptado |
+| [0027](0027-logs-en-loki-y-dashboards-como-codigo.md) | Logs en Loki por OTLP y dashboards como código | Aceptado |
+| [0028](0028-pruebas-de-carga-con-gatling.md) | Pruebas de carga con Gatling en un perfil de Maven | Aceptado |
+| [0029](0029-planificador-por-tarea-y-llamadas-en-curso-a-la-red.md) | Un hilo por tarea programada y llamadas en curso a la red sin esperar al lote | Aceptado |

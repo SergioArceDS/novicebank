@@ -31,14 +31,18 @@ public final class E2eEnvironment {
     private static final Path WORK = Path.of(System.getProperty("e2e.work.dir", "target/e2e"));
     private static final List<String> NO_TELEMETRY_EXPORT = List.of(
             "--management.tracing.export.otlp.enabled=false",
+            "--management.logging.export.otlp.enabled=false",
             "--management.otlp.metrics.export.enabled=false");
     private static final String ACCOUNT_SERVICE = "ACCOUNT-SERVICE";
     private static final String TRANSFER_SERVICE = "TRANSFER-SERVICE";
     private static final String API_GATEWAY = "API-GATEWAY";
+    private static final int SMTP_PORT = 1025;
+    private static final int MAILPIT_API_PORT = 8025;
     private static final Duration REGISTRATION_TIMEOUT = Duration.ofMinutes(1);
     private static final Duration CLIENT_REGISTRY_REFRESH = Duration.ofSeconds(6);
     private static final Duration CIRCUIT_RECOVERY_TIMEOUT = Duration.ofSeconds(30);
     private static final String RECONCILIATION_WINDOW = "20s";
+    private static final String UNLIMITED_REQUESTS = "1000000";
     private static final Map<String, String> RANDOM_NETWORK_FAULTS = Map.of(
             "SIMULATOR_UNAVAILABLE_RATE", "0.2",
             "SIMULATOR_LOST_RESPONSE_RATE", "0.05",
@@ -49,12 +53,14 @@ public final class E2eEnvironment {
     private final String demoPassword = secret();
     private final String accountDbPassword = secret();
     private final String transferDbPassword = secret();
+    private final String notificationDbPassword = secret();
+    private final String notificationClientSecret = secret();
 
     private final GenericContainer<?> postgres = new GenericContainer<>("postgres:18.7-alpine")
             .withEnv("POSTGRES_PASSWORD", secret())
             .withEnv("ACCOUNT_DB_PASSWORD", accountDbPassword)
             .withEnv("TRANSFER_DB_PASSWORD", transferDbPassword)
-            .withEnv("NOTIFICATION_DB_PASSWORD", secret())
+            .withEnv("NOTIFICATION_DB_PASSWORD", notificationDbPassword)
             .withCopyFileToContainer(
                     MountableFile.forHostPath(INFRASTRUCTURE.resolve("postgres/init/01-create-service-databases.sh"), 0755),
                     "/docker-entrypoint-initdb.d/01-create-service-databases.sh")
@@ -73,11 +79,17 @@ public final class E2eEnvironment {
             .withEnv("KC_BOOTSTRAP_ADMIN_PASSWORD", secret())
             .withEnv("KC_HEALTH_ENABLED", "true")
             .withEnv("NOVICEBANK_DEMO_PASSWORD", demoPassword)
+            .withEnv("NOTIFICATION_SERVICE_CLIENT_SECRET", notificationClientSecret)
             .withCopyFileToContainer(
                     MountableFile.forHostPath(INFRASTRUCTURE.resolve("keycloak/import/novicebank-realm.json")),
                     "/opt/keycloak/data/import/novicebank-realm.json")
             .withExposedPorts(8080, 9000)
             .waitingFor(Wait.forHttp("/health/ready").forPort(9000).withStartupTimeout(Duration.ofMinutes(3)));
+
+    private final GenericContainer<?> mailpit = new GenericContainer<>("axllent/mailpit:v1.35.1")
+            .withEnv("MP_MAX_MESSAGES", "0")
+            .withExposedPorts(SMTP_PORT, MAILPIT_API_PORT)
+            .waitingFor(Wait.forHttp("/api/v1/info").forPort(MAILPIT_API_PORT));
 
     private ServiceProcess clearingNetwork;
     private ServiceProcess unreliableClearingNetwork;
@@ -88,6 +100,8 @@ public final class E2eEnvironment {
     private boolean kafkaPaused;
     private ServiceProcess transferService;
     private ServiceProcess apiGateway;
+    private ServiceProcess notificationService;
+    private boolean mailServerPaused;
     private CircuitBreakers transferCircuitBreakers;
     private boolean started;
 
@@ -102,7 +116,7 @@ public final class E2eEnvironment {
         if (started) {
             return;
         }
-        Startables.deepStart(postgres, kafka, keycloak).join();
+        Startables.deepStart(postgres, kafka, keycloak, mailpit).join();
         createTopics();
         prepareWorkDirectory();
 
@@ -138,7 +152,10 @@ public final class E2eEnvironment {
                 "SERVER_PORT", String.valueOf(gatewayPort),
                 "KEYCLOAK_ISSUER_URI", issuer(),
                 "KEYCLOAK_JWK_SET_URI", issuer() + "/protocol/openid-connect/certs",
+                "GATEWAY_RATE_LIMIT_CAPACITY", UNLIMITED_REQUESTS,
+                "GATEWAY_TRANSFER_CREATION_LIMIT_CAPACITY", UNLIMITED_REQUESTS,
                 "EUREKA_URL", eurekaUrl), NO_TELEMETRY_EXPORT);
+        notificationService = notificationService(eurekaUrl);
         transferCircuitBreakers = new CircuitBreakers(transferService);
         Runtime.getRuntime().addShutdownHook(new Thread(this::stopServices));
         clearingNetwork.start();
@@ -146,6 +163,7 @@ public final class E2eEnvironment {
         registry = new ServiceRegistry(discoveryServer.baseUrl());
         startAccountServices();
         transferService.start();
+        notificationService.start();
         apiGateway.start();
         await().atMost(REGISTRATION_TIMEOUT).until(() -> registry.isUp(TRANSFER_SERVICE, transferService)
                 && registry.isUp(API_GATEWAY, apiGateway));
@@ -178,6 +196,40 @@ public final class E2eEnvironment {
         await().atMost(REGISTRATION_TIMEOUT)
                 .until(() -> registry.isUpSince(TRANSFER_SERVICE, transferService, restartedAt));
         pause(CLIENT_REGISTRY_REFRESH);
+    }
+
+    public synchronized void startNotificationService() {
+        notificationService.start();
+    }
+
+    public synchronized void stopNotificationService() {
+        notificationService.stop();
+    }
+
+    public synchronized void pauseMailServer() {
+        if (!mailServerPaused) {
+            mailpit.getDockerClient().pauseContainerCmd(mailpit.getContainerId()).exec();
+            mailServerPaused = true;
+        }
+    }
+
+    public synchronized void resumeMailServer() {
+        if (mailServerPaused) {
+            mailpit.getDockerClient().unpauseContainerCmd(mailpit.getContainerId()).exec();
+            mailServerPaused = false;
+        }
+    }
+
+    public Mailbox mailbox() {
+        return new Mailbox(URI.create("http://" + mailpit.getHost() + ":" + mailpit.getMappedPort(MAILPIT_API_PORT)));
+    }
+
+    public Database notificationDatabase() {
+        return new Database(postgres, "notification_db");
+    }
+
+    public ServiceProcess notificationService() {
+        return notificationService;
     }
 
     public synchronized void useUnreliableClearingNetwork() {
@@ -223,6 +275,7 @@ public final class E2eEnvironment {
     public List<ServiceProcess> services() {
         List<ServiceProcess> services = new ArrayList<>(accountServices);
         services.add(transferService);
+        services.add(notificationService);
         services.add(apiGateway);
         services.add(clearingNetwork);
         services.add(unreliableClearingNetwork);
@@ -290,6 +343,28 @@ public final class E2eEnvironment {
                 "NOVICEBANK_DEMO_DEPOSITS_PER_DAY", "100"), accessLogArguments(name));
     }
 
+    private ServiceProcess notificationService(String eurekaUrl) {
+        int port = freePort();
+        List<String> arguments = new ArrayList<>(NO_TELEMETRY_EXPORT);
+        arguments.addAll(List.of(
+                "--novicebank.notices.first-retry-delay=1s",
+                "--novicebank.notices.max-retry-delay=5s"));
+        return new ServiceProcess("notification-service",
+                Path.of(System.getProperty("e2e.notification-service.jar")), WORK, port, Map.ofEntries(
+                Map.entry("SERVER_PORT", String.valueOf(port)),
+                Map.entry("NOTIFICATION_DB_URL", jdbcUrl("notification_db")),
+                Map.entry("NOTIFICATION_DB_PASSWORD", notificationDbPassword),
+                Map.entry("KAFKA_BOOTSTRAP_SERVERS", kafka.getBootstrapServers()),
+                Map.entry("KEYCLOAK_URL", "http://" + keycloak.getHost() + ":" + keycloak.getMappedPort(8080)),
+                Map.entry("NOTIFICATION_SERVICE_CLIENT_SECRET", notificationClientSecret),
+                Map.entry("EUREKA_URL", eurekaUrl),
+                Map.entry("MAIL_HOST", mailpit.getHost()),
+                Map.entry("MAIL_PORT", String.valueOf(mailpit.getMappedPort(SMTP_PORT))),
+                Map.entry("MAIL_CONNECT_TIMEOUT_MS", "2000"),
+                Map.entry("MAIL_READ_TIMEOUT_MS", "2000"),
+                Map.entry("MAIL_WRITE_TIMEOUT_MS", "2000")), arguments);
+    }
+
     private static List<String> accessLogArguments(String name) {
         List<String> arguments = new ArrayList<>(NO_TELEMETRY_EXPORT);
         arguments.addAll(List.of(
@@ -323,6 +398,9 @@ public final class E2eEnvironment {
         }
         if (transferService != null) {
             transferService.stop();
+        }
+        if (notificationService != null) {
+            notificationService.stop();
         }
         if (accountServices != null) {
             accountServices.forEach(ServiceProcess::stop);

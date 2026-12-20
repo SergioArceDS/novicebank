@@ -17,7 +17,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 @SpringBootTest(properties = {
         "novicebank.simulator.lost-response-delay=300ms",
-        "management.tracing.export.otlp.enabled=false"
+        "management.tracing.export.otlp.enabled=false",
+        "management.logging.export.otlp.enabled=false"
 })
 @AutoConfigureMockMvc
 class PaymentApiIT {

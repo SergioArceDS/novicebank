@@ -13,6 +13,7 @@ import java.time.Duration;
 public record MessagingProperties(
         @NotBlank String ledgerCommandsTopic,
         @NotBlank String ledgerEventsTopic,
+        @NotBlank String transferEventsTopic,
         @NotBlank String deadLetterSuffix,
         @NotNull Duration outboxPollInterval,
         @Min(1) int outboxBatchSize,

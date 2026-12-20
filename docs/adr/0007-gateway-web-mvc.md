@@ -21,4 +21,4 @@ Spring Cloud Gateway 5 ofrece dos variantes: una reactiva, sobre WebFlux y Netty
 ## Consecuencias
 
 - Todo el proyecto usa un único modelo de programación, bloqueante y con virtual threads.
-- El límite de peticiones se implementará con un filtro compatible con Web MVC en la fase 5. Antes se validará la opción concreta con una prueba de concepto.
+- El límite de peticiones se implementa con un filtro compatible con Web MVC, elegido tras una prueba de concepto ([ADR 0026](0026-limite-de-peticiones-por-usuario-en-el-gateway.md)).

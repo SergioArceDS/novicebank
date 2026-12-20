@@ -17,6 +17,12 @@
   "ssoSessionIdleTimeout": 1800,
   "ssoSessionMaxLifespan": 36000,
   "passwordPolicy": "length(12) and notUsername",
+  "smtpServer": {
+    "host": "mailpit",
+    "port": "1025",
+    "from": "no-reply@novicebank.test",
+    "fromDisplayName": "NoviceBank"
+  },
   "roles": {
     "realm": [
       {
@@ -110,10 +116,41 @@
           }
         }
       ]
+    },
+    {
+      "clientId": "notification-service",
+      "name": "NoviceBank notification-service",
+      "description": "Service account that reads customer email addresses; it only has the view-users role",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${NOTIFICATION_SERVICE_CLIENT_SECRET}",
+      "protocol": "openid-connect",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "serviceAccountsEnabled": true,
+      "fullScopeAllowed": false,
+      "defaultClientScopes": ["basic", "roles", "kc-admin-api"],
+      "optionalClientScopes": []
     }
   ],
+  "clientScopeMappings": {
+    "realm-management": [
+      { "client": "notification-service", "roles": ["view-users"] }
+    ]
+  },
   "users": [
     {
+      "username": "service-account-notification-service",
+      "enabled": true,
+      "serviceAccountClientId": "notification-service",
+      "clientRoles": {
+        "realm-management": ["view-users"]
+      }
+    },
+    {
+      "id": "a597ef5b-9a69-471e-a234-574934d8a513",
       "username": "alice",
       "email": "alice@novicebank.test",
       "firstName": "Alice",
@@ -126,6 +163,7 @@
       "realmRoles": ["default-roles-novicebank"]
     },
     {
+      "id": "b8a61faf-65f1-4f6c-af09-701a3a7d38a4",
       "username": "bob",
       "email": "bob@novicebank.test",
       "firstName": "Bob",
@@ -138,6 +176,7 @@
       "realmRoles": ["default-roles-novicebank"]
     },
     {
+      "id": "92f1e83c-9a1b-42d5-b58e-b1724bd18869",
       "username": "oscar",
       "email": "oscar@novicebank.test",
       "firstName": "Oscar",

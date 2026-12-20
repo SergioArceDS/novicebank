@@ -14,9 +14,10 @@ Enviar correos plantea tres preguntas: con qué servidor, de dónde sale la dire
 - **El canal es el correo.** `notification-service` consume `transfer.events.v1` y envía un correo por cada aviso. No tiene API pública: solo Actuator.
 - **En local, el servidor es Mailpit**, en Docker Compose. Recibe por SMTP, no envía nada fuera del equipo y muestra los correos en una web. Las pruebas los comprueban con su API HTTP.
 - **La dirección se obtiene de Keycloak**, con la API de administración y una cuenta de servicio propia (*client credentials*) que solo tiene el rol `view-users`. Se guarda en una caché en memoria de 10 minutos.
+- **El token de esa cuenta solo lleva lo necesario.** El cliente tiene desactivado *full scope allowed* y solo los scopes `basic`, `roles` y `kc-admin-api`. Desde Keycloak 26.8, la API de administración rechaza con `401` los tokens que no tienen su URL como audiencia, y ese scope es el que la añade.
 - **El envío lo hace un despachador**, no el consumidor. El consumidor guarda los avisos como `PENDING` junto con la inbox, y el despachador los reclama con `FOR UPDATE SKIP LOCKED`, los envía y reintenta con backoff.
 - **Texto plano en inglés**, sin motor de plantillas. Solo cuatro avisos, todos de transferencias.
-- **Dependencia nueva:** `spring-boot-starter-mail`, el cliente SMTP de Spring Boot.
+- **Dependencia nueva:** `spring-boot-starter-mail`, el cliente SMTP de Spring Boot. El token de la cuenta de servicio se pide con `RestClient` (`spring-boot-starter-restclient`, que ya usa transfer-service), sin el cliente OAuth2 de Spring Security: el *client credentials* es una sola petición y así el servicio no carga una cadena de filtros que no necesita.
 
 ## Alternativas consideradas
 
@@ -33,3 +34,4 @@ Enviar correos plantea tres preguntas: con qué servidor, de dónde sale la dire
 - Las caídas de notification-service, Keycloak o el servidor de correo retrasan los avisos, pero nunca afectan a una transferencia.
 - Aparece la autenticación entre servicios sin usuario, con una cuenta de servicio de permisos mínimos.
 - Ninguna dirección de correo pasa por Kafka ni aparece en logs o trazas.
+- Los usuarios de demostración tienen un `id` fijo en el realm. El Keycloak local no guarda datos fuera del contenedor, y cambiar su configuración obliga a recrearlo: con ids generados, alice y bob recibirían un `sub` nuevo y sus cuentas locales quedarían huérfanas.

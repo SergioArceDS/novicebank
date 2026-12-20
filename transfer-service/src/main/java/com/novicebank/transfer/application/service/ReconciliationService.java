@@ -1,11 +1,12 @@
 package com.novicebank.transfer.application.service;
 
+import com.novicebank.transfer.application.port.in.NetworkConcurrency;
 import com.novicebank.transfer.application.port.in.ReconcileTransfersUseCase;
-import com.novicebank.transfer.application.port.in.ReconciliationRound;
 import com.novicebank.transfer.application.port.out.ClearingNetwork;
 import com.novicebank.transfer.application.port.out.NetworkAnswer;
 import com.novicebank.transfer.application.port.out.PaymentOrder;
 import com.novicebank.transfer.application.port.out.SagaTracing;
+import com.novicebank.transfer.application.port.out.TransferEvents;
 import com.novicebank.transfer.application.port.out.TransferRepository;
 import com.novicebank.transfer.domain.transfer.NetworkRetryPolicy;
 import com.novicebank.transfer.domain.transfer.Transfer;
@@ -22,8 +23,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.Consumer;
 
 @Service
 class ReconciliationService implements ReconcileTransfersUseCase {
@@ -38,32 +39,40 @@ class ReconciliationService implements ReconcileTransfersUseCase {
     private final TransferRepository transfers;
     private final NetworkRetryPolicy policy;
     private final SagaTracing tracing;
+    private final TransferEvents events;
     private final TransactionOperations transactions;
     private final Clock clock;
+    private final InFlightWork inFlight;
 
     ReconciliationService(InterbankPayments payments, ClearingNetwork network, TransferRepository transfers,
-                          NetworkRetryPolicy policy, SagaTracing tracing, TransactionOperations transactions,
-                          Clock clock) {
+                          NetworkRetryPolicy policy, SagaTracing tracing, TransferEvents events,
+                          TransactionOperations transactions, Clock clock, NetworkConcurrency concurrency) {
         this.payments = payments;
         this.network = network;
         this.transfers = transfers;
         this.policy = policy;
         this.tracing = tracing;
+        this.events = events;
         this.transactions = transactions;
         this.clock = clock;
+        this.inFlight = new InFlightWork("payment-reconciliation", concurrency.maxQueriesInFlight());
     }
 
     @Override
-    public ReconciliationRound reconcileDue(int batchSize, Duration claimLease) {
-        List<PaymentOrder> orders = payments.claim(TransferStatus.CONFIRMATION_UNKNOWN, batchSize, claimLease);
-        List<UUID> escalated = new CopyOnWriteArrayList<>();
-        ConcurrentBatch.forEach(orders, order -> "the reconciliation of transfer " + order.reference().value(),
-                order -> {
-                    if (tracing.continueTrace(order.traceparent(), RECONCILIATION_SPAN, () -> reconcile(order))) {
-                        escalated.add(order.reference().value());
+    public int reconcileDue(int batchSize, Duration claimLease, Consumer<UUID> onEscalatedToManualReview) {
+        int wanted = Math.min(batchSize, inFlight.freeSlots());
+        if (wanted == 0) {
+            return 0;
+        }
+        List<PaymentOrder> orders = payments.claim(TransferStatus.CONFIRMATION_UNKNOWN, wanted, claimLease);
+        orders.forEach(order -> inFlight.start(order,
+                started -> "the reconciliation of transfer " + started.reference().value(),
+                started -> {
+                    if (tracing.continueTrace(started.traceparent(), RECONCILIATION_SPAN, () -> reconcile(started))) {
+                        onEscalatedToManualReview.accept(started.reference().value());
                     }
-                });
-        return new ReconciliationRound(orders.size(), escalated);
+                }));
+        return orders.size();
     }
 
     private boolean reconcile(PaymentOrder order) {
@@ -102,6 +111,9 @@ class ReconciliationService implements ReconcileTransfersUseCase {
             transfer.scheduleNextQuery(policy, now, ThreadLocalRandom.current().nextDouble());
         }
         transfers.update(transfer);
+        if (escalated) {
+            events.underReview(transfer);
+        }
         AfterCommit.run(() -> report(transfer, label));
         return escalated;
     }

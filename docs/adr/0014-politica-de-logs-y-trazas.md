@@ -33,7 +33,7 @@ La fase 2 introduce un flujo asíncrono entre dos servicios y Kafka. Sin trazas 
 - **Los `4xx` no se registran.** Ya los recibe el cliente en la respuesta. Registrarlos permitiría a cualquiera llenar los logs con peticiones mal formadas.
 - **El éxito se registra después del commit**, con una sincronización de la transacción. Un log escrito dentro de una transacción que luego se deshace contaría algo que no ocurrió.
 - **Cada línea lleva `traceId` y `spanId`**, que Spring Boot añade automáticamente cuando hay trazado.
-- **Formato:** texto legible en local y JSON (ECS) en contenedores, activado con `LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs`. El envío de logs a Loki se incorpora en la fase 5, junto con los dashboards.
+- **Formato:** texto legible en local y JSON (ECS) en contenedores, activado con `LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs`. Desde la fase 5 los logs también se envían a Loki por OTLP, con `trace_id` y `span_id` en cada línea ([ADR 0027](0027-logs-en-loki-y-dashboards-como-codigo.md)).
 
 ## Alternativas consideradas
 

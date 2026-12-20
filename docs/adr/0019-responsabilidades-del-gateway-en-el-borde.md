@@ -32,6 +32,7 @@ Los errores propios del gateway usan el mismo contrato que los servicios ([ADR 0
 | El servicio no responde en 5 s | `504 GATEWAY_TIMEOUT` |
 | No hay instancias registradas o la conexión se rechaza | `503 SERVICE_UNAVAILABLE` |
 | Ruta sin destino | `404 NOT_FOUND` |
+| El usuario supera su límite de peticiones ([ADR 0026](0026-limite-de-peticiones-por-usuario-en-el-gateway.md)) | `429 TOO_MANY_REQUESTS` con `Retry-After` |
 
 El timeout de conexión es de 1 s y el de respuesta de 5 s (`GATEWAY_CONNECT_TIMEOUT`, `GATEWAY_RESPONSE_TIMEOUT`).
 
@@ -45,4 +46,4 @@ El timeout de conexión es de 1 s y el de respuesta de 5 s (`GATEWAY_CONNECT_TIM
 
 - Los clientes solo necesitan conocer `http://localhost:8080`. Los puertos de los servicios siguen abiertos en local para depurar.
 - Un `504` no significa que la orden no se ejecutara: el cliente debe consultar el resultado o repetir con la misma `Idempotency-Key`.
-- El límite de peticiones queda para la fase 5.
+- El límite de peticiones por usuario se añade en la fase 5 ([ADR 0026](0026-limite-de-peticiones-por-usuario-en-el-gateway.md)): responde `429 TOO_MANY_REQUESTS` con `Retry-After`.

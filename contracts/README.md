@@ -14,6 +14,9 @@ JSON Schema (draft 2020-12) de los mensajes de Kafka. Son la fuente de verdad de
 | [`kafka/funds-captured.v1.schema.json`](kafka/funds-captured.v1.schema.json) | `FundsCaptured` v1 | `ledger.events.v1` |
 | [`kafka/release-funds.v1.schema.json`](kafka/release-funds.v1.schema.json) | `ReleaseFunds` v1 | `ledger.commands.v1` |
 | [`kafka/funds-released.v1.schema.json`](kafka/funds-released.v1.schema.json) | `FundsReleased` v1 | `ledger.events.v1` |
+| [`kafka/transfer-completed.v1.schema.json`](kafka/transfer-completed.v1.schema.json) | `TransferCompleted` v1 | `transfer.events.v1` |
+| [`kafka/transfer-rejected.v1.schema.json`](kafka/transfer-rejected.v1.schema.json) | `TransferRejected` v1 | `transfer.events.v1` |
+| [`kafka/transfer-under-review.v1.schema.json`](kafka/transfer-under-review.v1.schema.json) | `TransferUnderReview` v1 | `transfer.events.v1` |
 
 - Cada versión incompatible de un mensaje tiene su propio archivo (`.v2.schema.json`), y los consumidores admiten ambas durante la transición.
 - Los schemas admiten campos adicionales, porque añadir un campo opcional es un cambio compatible y los consumidores ignoran los que no conocen.

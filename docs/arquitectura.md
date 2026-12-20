@@ -1,6 +1,6 @@
 # NoviceBank: diseño y arquitectura
 
-Estado: **v0.7**, 18 de diciembre de 2026. Las fases 1 a 4 están implementadas: cuentas en account-service, transferencias internas entre account-service y transfer-service, el borde, con api-gateway, discovery-server y dos instancias de account-service, y las transferencias interbancarias contra clearing-network-simulator, con conciliación y revisión manual. Las decisiones de base están confirmadas en la [sección 12](#12-decisiones-confirmadas).
+Estado: **v0.8**, 19 de diciembre de 2026. Las fases 1 a 5 están implementadas: cuentas en account-service, transferencias internas entre account-service y transfer-service, el borde, con api-gateway, discovery-server y dos instancias de account-service, las transferencias interbancarias contra clearing-network-simulator, con conciliación y revisión manual, y la operación: avisos por correo en notification-service, límite de peticiones en el gateway, logs y dashboards en Grafana y pruebas de carga con Gatling. Las decisiones de base están confirmadas en la [sección 12](#12-decisiones-confirmadas).
 
 | Documento | Contenido |
 |---|---|
@@ -87,7 +87,7 @@ Los tres servicios de negocio y el gateway se registran en Eureka. El diagrama s
 
 - **Balanceo de carga:** sin varias instancias, Eureka y Spring Cloud LoadBalancer no tendrían nada que repartir.
 - **Concurrencia real:** un `synchronized` o un lock en memoria solo protege a una instancia. Con dos, el único control válido sobre el saldo es el de la base de datos, que es lo que pasa en producción.
-- **Kafka:** las dos instancias forman un consumer group y se reparten las particiones. Si una cae, la otra asume su trabajo.
+- **Kafka:** las dos instancias forman un consumer group y se reparten las particiones. Si una cae, la otra asume su trabajo. El grupo se llama como el listener (`ledger-commands`; en transfer-service, `ledger-events`), porque Spring Kafka usa el `id` de `@KafkaListener` como `group.id`. Por eso ningún servicio configura `spring.kafka.consumer.group-id`, salvo notification-service, cuyo listener desactiva ese comportamiento.
 
 Se elige `account-service` porque es el que más tráfico recibe y el que guarda el dinero. Escalar el resto no enseñaría nada nuevo.
 
@@ -96,7 +96,7 @@ Se elige `account-service` porque es el que más tráfico recibe y el que guarda
 | **account-service** | Cuentas, saldos, reservas de fondos y libro mayor. Única autoridad sobre el dinero. | No sabe qué es una red interbancaria |
 | **transfer-service** | Ciclo de vida de la transferencia, idempotencia HTTP y orquestación de la saga | No modifica ni guarda saldos |
 | **notification-service** | Avisos por correo al cliente, construidos a partir de eventos ([ADR 0022](adr/0022-avisos-por-correo-con-mailpit.md)) | No participa en la decisión de transferir ni tiene API pública |
-| **api-gateway** | Enrutado, validación de JWT, limpieza de cabeceras, CORS y, en la fase 5, límite de peticiones ([ADR 0019](adr/0019-responsabilidades-del-gateway-en-el-borde.md)) | No contiene lógica de negocio ni comprueba roles |
+| **api-gateway** | Enrutado, validación de JWT, limpieza de cabeceras, CORS y límite de peticiones por usuario ([ADR 0019](adr/0019-responsabilidades-del-gateway-en-el-borde.md), [ADR 0026](adr/0026-limite-de-peticiones-por-usuario-en-el-gateway.md)) | No contiene lógica de negocio ni comprueba roles |
 | **discovery-server** | Registro de instancias con Eureka ([ADR 0018](adr/0018-descubrimiento-con-eureka-y-balanceo-en-el-cliente.md)) | No se registra a sí mismo |
 | **clearing-network-simulator** | Simula la red externa: demoras, errores, rechazos y respuestas perdidas | No se registra en Eureka porque representa a un tercero |
 
@@ -282,7 +282,16 @@ El resultado es entrega **al menos una vez** con **efecto único**. No se afirma
 | transfer → red externa (conciliación) | 2 s | Los de la propia conciliación | Sí | Siguiente ciclo |
 | gateway → servicios | 5 s | 1, solo `GET` con conexión rechazada | No | Timeout: `504`. Sin instancia o conexión rechazada: `503` |
 
-Los timeouts de conexión son de 500 ms (transfer → account) y 1 s (gateway). Son valores iniciales, que se ajustarán con las pruebas de carga.
+Los timeouts de conexión son de 500 ms (transfer → account) y 1 s (gateway). Las pruebas de carga de la fase 5 confirmaron todos los timeouts: con el sistema saturado, la petición más lenta tardó 825 ms y no hubo ningún `504` ([pruebas de carga](pruebas-de-carga.md)).
+
+| Circuit breaker | Ventana | Mínimo de llamadas | Umbral de fallos | Espera en `OPEN` | Llamadas de prueba en `HALF_OPEN` |
+|---|---|---|---|---|---|
+| `accountService` | 10 llamadas | 5 | 50 % | 10 s | 2 |
+| `clearingNetwork` | 20 llamadas | 5 | 50 % | 10 s | 5 |
+
+El circuito de la red externa tiene una ventana y una prueba de reapertura más grandes. Con su volumen de llamadas y un pequeño porcentaje de respuestas perdidas, una ventana de 10 se abría sin que la red estuviera caída. En una caída completa medida, se abrió en 2 s y volvió a `CLOSED` 3 s después de que la red se recuperara.
+
+**Llamadas a la red externa en segundo plano:** el envío y la conciliación mantienen hasta 15 y 5 llamadas en curso (las 20 del bulkhead) y no esperan a que termine un lote para reclamar más. Cada tarea programada de transfer-service tiene su propio hilo, así que una red lenta no frena el outbox ni las transferencias internas ([ADR 0029](adr/0029-planificador-por-tarea-y-llamadas-en-curso-a-la-red.md)).
 
 - **Un solo responsable de reintentar.** Si reintentan el gateway, el cliente HTTP y el servicio, un fallo se multiplica por todos ellos. El gateway solo reintenta lo que con seguridad no llegó a ningún servicio ([ADR 0020](adr/0020-reintento-en-el-gateway-solo-ante-conexion-rechazada.md)).
 - **Solo se reintentan fallos transitorios**, con backoff exponencial y jitter. Un `4xx` de validación no se reintenta.
@@ -321,15 +330,16 @@ novicebank/
 ├── compose.yaml               infraestructura local
 ├── docs/                      arquitectura, ADR y casos de uso
 ├── contracts/                 JSON Schema de los mensajes
-├── infrastructure/            configuración de PostgreSQL, Kafka y Keycloak, y scripts
+├── infrastructure/            configuración de PostgreSQL, Kafka, Keycloak y Grafana, y scripts
 ├── architecture-rules/        reglas de ArchUnit compartidas
 ├── discovery-server/
 ├── api-gateway/
 ├── account-service/
 ├── transfer-service/
-├── notification-service/      (fase 5)
+├── notification-service/      avisos por correo
 ├── clearing-network-simulator/ red interbancaria simulada
-└── e2e-tests/                 pruebas de punta a punta con los jars empaquetados
+├── e2e-tests/                 pruebas de punta a punta con los jars empaquetados
+└── load-tests/                pruebas de carga con Gatling (perfil `load`)
 ```
 
 Cada módulo se crea en la fase en la que empieza a usarse.
@@ -369,7 +379,7 @@ com.novicebank.transfer
 | Identidad | Keycloak |
 | Correo | `spring-boot-starter-mail`, con Mailpit en local |
 | API | springdoc-openapi 3.3.0 |
-| Observabilidad | OpenTelemetry, Micrometer, Grafana con Prometheus, Loki y Tempo |
+| Observabilidad | OpenTelemetry, Micrometer, Grafana con Prometheus, Loki y Tempo. Trazas, métricas y logs por OTLP, y dashboards versionados en `infrastructure/grafana/` ([ADR 0027](adr/0027-logs-en-loki-y-dashboards-como-codigo.md)) |
 | Pruebas | JUnit, Testcontainers, ArchUnit |
 
 - **Gateway Web MVC y no WebFlux:** todo el proyecto queda con un único modelo de programación bloqueante, más fácil de aprender y depurar. Los virtual threads cubren la concurrencia que se necesita aquí.
@@ -382,7 +392,7 @@ com.novicebank.transfer
 - **Adaptadores:** PostgreSQL y Kafka reales con Testcontainers; la red externa con un stub sobre el `HttpServer` del JDK.
 - **Gateway:** contra servidores HTTP reales que hacen de servicios y con tokens firmados en la propia prueba. Cubren rutas, autenticación, cabeceras, CORS, timeouts, caída de instancias y el reintento.
 - **Contratos:** cada servicio valida contra los JSON Schema de `contracts/` los mensajes que publica y los que recibe en sus pruebas ([ADR 0017](adr/0017-contratos-de-mensajes-y-pruebas-de-punta-a-punta.md)).
-- **Extremo a extremo:** pocas, sobre los flujos de la sección 5. El módulo `e2e-tests` ejecuta los jars empaquetados contra PostgreSQL, Kafka y Keycloak en Testcontainers: discovery-server, dos instancias de account-service, transfer-service, el gateway, por el que entran todas las peticiones, y el simulador de la red de compensación. Puede detener un servicio, pausar Kafka o provocar caídas y fallos aleatorios en la red.
+- **Extremo a extremo:** pocas, sobre los flujos de la sección 5. El módulo `e2e-tests` ejecuta los jars empaquetados contra PostgreSQL, Kafka, Keycloak y Mailpit en Testcontainers: discovery-server, dos instancias de account-service, transfer-service, notification-service, el gateway, por el que entran todas las peticiones, y el simulador de la red de compensación. Puede detener un servicio, pausar Kafka o el servidor de correo, o provocar caídas y fallos aleatorios en la red. Los correos se comprueban con la API HTTP de Mailpit, buscando la referencia de la transferencia.
 - **Las que demuestran el diseño:**
   - 1.000 transferencias concurrentes cruzadas terminan con suma cero y ningún saldo negativo (fase 2, `e2e-tests`).
   - 50 peticiones simultáneas con la misma clave crean una sola transferencia (fase 2, `e2e-tests`).

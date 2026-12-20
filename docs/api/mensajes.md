@@ -196,7 +196,22 @@ Especificados en [UC-10](../casos-de-uso/UC-10-avisos-por-correo.md). Los public
 
 ### `TransferRejected` y `TransferUnderReview`
 
-Los mismos campos de identificación que `TransferCompleted`, sin los del destinatario interno. `TransferRejected` añade `reason` y `rejectedAt`; `TransferUnderReview`, `manualReviewSince`.
+Los mismos campos de identificación que `TransferCompleted`, sin los del destinatario interno. `TransferRejected` añade `reason` y `rejectedAt`; `TransferUnderReview`, `manualReviewSince`. `destinationBankCode` aparece solo en las interbancarias, y `TransferUnderReview` solo existe para ellas, porque una interna nunca pasa a revisión manual.
+
+### Cuándo se publican
+
+- Cada evento se guarda en el outbox en la misma transacción que el cambio de estado, igual que las órdenes al libro mayor. Si la transacción se deshace, no se publica nada.
+- `TransferCompleted` de una interna se publica al recibir `InternalTransferPosted`, del que toma `destinationOwnerId` y `destinationAccountId`. El de una interbancaria, al recibir `FundsCaptured`.
+- `TransferRejected` se publica al recibir `LedgerCommandRejected` o `FundsReleased`. Una transferencia que no supera la validación previa responde `422` y no llega a existir, así que no genera ningún evento.
+- Un evento duplicado del libro mayor no publica nada: la inbox lo descarta antes de tocar la transferencia.
+
+### Cómo los consume notification-service
+
+- Grupo de consumidores `notification-service`. En una sola transacción guarda el `messageId` en la inbox y un aviso `PENDING` por destinatario. No llama a nadie mientras consume.
+- Un mensaje repetido no crea nada: lo descarta la inbox y, si el mismo hecho llega con otro `messageId`, la restricción única por transferencia, destinatario y tipo de aviso.
+- Ignora los tipos que no conoce, sin registrarlos ni enviarlos al DLT, para que un evento nuevo en el topic no lo detenga.
+- Un mensaje mal formado o con una `schemaVersion` desconocida va a `transfer.events.v1-dlt` sin reintentos. Un error técnico, como una caída de la base de datos, se reintenta con backoff exponencial y, al agotar los reintentos, va también al DLT sin dejar nada guardado.
+- Los contratos están en [`contracts/kafka/`](../../contracts/README.md).
 
 ## Garantías de entrega
 

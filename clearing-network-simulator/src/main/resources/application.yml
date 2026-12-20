@@ -12,6 +12,10 @@ server:
   address: ${SERVER_ADDRESS:127.0.0.1}
 
 management:
+  metrics:
+    distribution:
+      slo:
+        http.server.requests: 25ms,50ms,100ms,250ms,500ms,1s,2500ms,5s
   endpoints:
     web:
       exposure:
@@ -31,6 +35,10 @@ management:
       export:
         otlp:
           endpoint: ${OTLP_TRACES_ENDPOINT:http://localhost:4318/v1/traces}
+    logging:
+      export:
+        otlp:
+          endpoint: ${OTLP_LOGS_ENDPOINT:http://localhost:4318/v1/logs}
   otlp:
     metrics:
       export:

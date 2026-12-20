@@ -1,6 +1,8 @@
 package com.novicebank.transfer.infrastructure.in.messaging;
 
 import com.novicebank.transfer.application.port.in.LedgerOutcome;
+import com.novicebank.transfer.domain.transfer.CreditedAccount;
+import com.novicebank.transfer.domain.transfer.CustomerId;
 import com.novicebank.transfer.domain.transfer.Transfer;
 import com.novicebank.transfer.domain.transfer.TransferId;
 import org.jspecify.annotations.Nullable;
@@ -39,7 +41,7 @@ class LedgerEventReader {
         JsonNode payload = envelope.path("payload");
         TransferId transferId = new TransferId(uuid(payload, "transferId"));
         return switch (type) {
-            case INTERNAL_TRANSFER_POSTED -> LedgerOutcome.of(messageId, LedgerOutcome.Kind.POSTED, transferId,
+            case INTERNAL_TRANSFER_POSTED -> LedgerOutcome.posted(messageId, transferId, creditedAccount(payload),
                     occurredAt);
             case LEDGER_COMMAND_REJECTED -> LedgerOutcome.rejected(messageId, transferId, reason(payload),
                     occurredAt);
@@ -90,6 +92,15 @@ class LedgerEventReader {
         } catch (DateTimeParseException e) {
             throw new MalformedMessageException("Field occurredAt is not an ISO-8601 instant");
         }
+    }
+
+    private static CreditedAccount creditedAccount(JsonNode payload) {
+        UUID accountId = uuid(payload, "destinationAccountId");
+        String owner = text(payload, "destinationOwnerId");
+        if (owner.length() > CustomerId.MAX_LENGTH) {
+            throw new MalformedMessageException("Field destinationOwnerId is too long");
+        }
+        return new CreditedAccount(accountId, new CustomerId(owner));
     }
 
     private static String reason(JsonNode payload) {

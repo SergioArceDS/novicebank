@@ -42,6 +42,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
         "novicebank.idempotency.in-progress-wait=2s",
         "novicebank.transfers.stuck-check-interval=200ms",
         "management.tracing.export.otlp.enabled=false",
+        "management.logging.export.otlp.enabled=false",
         "eureka.client.enabled=false",
         "novicebank.clearing-network.submit-timeout=1s",
         "novicebank.clearing-network.query-timeout=500ms",
@@ -187,8 +188,21 @@ public abstract class ApiIntegrationTest {
     }
 
     protected List<String> commandTypes(UUID transferId) {
-        return jdbc.sql("SELECT type FROM outbox_message WHERE message_key = :key ORDER BY created_at")
+        return outboxTypes(transferId, TestInfrastructure.LEDGER_COMMANDS);
+    }
+
+    protected List<String> eventTypes(UUID transferId) {
+        return outboxTypes(transferId, TestInfrastructure.TRANSFER_EVENTS);
+    }
+
+    private List<String> outboxTypes(UUID transferId, String topic) {
+        return jdbc.sql("""
+                        SELECT type FROM outbox_message
+                        WHERE message_key = :key AND topic = :topic
+                        ORDER BY created_at
+                        """)
                 .param("key", transferId.toString())
+                .param("topic", topic)
                 .query(String.class).list();
     }
 

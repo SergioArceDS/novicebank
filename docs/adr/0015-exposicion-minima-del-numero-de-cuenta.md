@@ -32,5 +32,5 @@ El primer diseño de UC-05 tenía tres puntos débiles:
 ## Consecuencias
 
 - La validación previa deja de ser un `GET` aunque no modifique nada. Se puede reintentar igual, porque no tiene efectos.
-- La validación previa sigue permitiendo comprobar qué números admiten transferencias (enumeración). Se mitiga con el dígito de control, con no revelar nada más que "puede recibir" y con el límite de peticiones por usuario de la fase 5.
+- La validación previa sigue permitiendo comprobar qué números admiten transferencias (enumeración). Se mitiga con el dígito de control, con no revelar nada más que "puede recibir" y con el límite de peticiones por usuario: 10 transferencias por minuto, porque la validación previa solo se alcanza al crear una ([ADR 0026](0026-limite-de-peticiones-por-usuario-en-el-gateway.md)).
 - En producción, el tráfico interno que lleva el número completo (HTTP entre servicios y Kafka) se protege con TLS y ACL (fase 6).

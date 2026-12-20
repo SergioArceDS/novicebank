@@ -13,7 +13,7 @@ Una parada ordenada no tiene este problema: el consumidor avisa al grupo de que 
 
 ## Decisión
 
-- `session.timeout.ms` baja a 15 s en los consumidores de `account-service` y de `transfer-service`.
+- `session.timeout.ms` baja a 15 s en los consumidores de `account-service` y de `transfer-service`. `notification-service`, que llega en la fase 5, usa el mismo valor.
 - `heartbeat.interval.ms` se queda en 3 s, por debajo del tercio del timeout que recomienda Kafka.
 - `max.poll.interval.ms`, que controla cuánto puede tardar el procesamiento de un lote, no cambia.
 

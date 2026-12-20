@@ -1,7 +1,6 @@
 package com.novicebank.transfer.infrastructure.in.scheduling;
 
 import com.novicebank.transfer.application.port.in.ReconcileTransfersUseCase;
-import com.novicebank.transfer.application.port.in.ReconciliationRound;
 import com.novicebank.transfer.infrastructure.config.InterbankProperties;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -35,11 +34,10 @@ class TransferReconciler {
     @Scheduled(fixedDelayString = "${novicebank.interbank.reconciliation-interval}")
     void reconcile() {
         try {
-            ReconciliationRound round;
+            int claimed;
             do {
-                round = reconcileTransfers.reconcileDue(properties.batchSize(), properties.claimLease());
-                round.escalatedToManualReview().forEach(this::alert);
-            } while (round.claimed() == properties.batchSize());
+                claimed = reconcileTransfers.reconcileDue(properties.batchSize(), properties.claimLease(), this::alert);
+            } while (claimed == properties.batchSize());
         } catch (RuntimeException e) {
             log.warn("Reconciliation failed and will be retried on the next poll", e);
         }

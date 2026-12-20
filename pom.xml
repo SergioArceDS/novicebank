@@ -25,6 +25,7 @@
         <module>api-gateway</module>
         <module>account-service</module>
         <module>transfer-service</module>
+        <module>notification-service</module>
         <module>clearing-network-simulator</module>
         <module>e2e-tests</module>
     </modules>
@@ -34,6 +35,7 @@
         <spring-cloud.version>2026.0.0</spring-cloud.version>
         <archunit.version>1.5.1</archunit.version>
         <json-schema-validator.version>3.0.9</json-schema-validator.version>
+        <opentelemetry-logback-appender.version>2.34.0-alpha</opentelemetry-logback-appender.version>
         <argLine/>
     </properties>
 
@@ -55,6 +57,11 @@
                 <groupId>com.networknt</groupId>
                 <artifactId>json-schema-validator</artifactId>
                 <version>${json-schema-validator.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.opentelemetry.instrumentation</groupId>
+                <artifactId>opentelemetry-logback-appender-1.0</artifactId>
+                <version>${opentelemetry-logback-appender.version}</version>
             </dependency>
             <dependency>
                 <groupId>com.novicebank</groupId>
@@ -139,4 +146,13 @@
             </plugin>
         </plugins>
     </build>
+
+    <profiles>
+        <profile>
+            <id>load</id>
+            <modules>
+                <module>load-tests</module>
+            </modules>
+        </profile>
+    </profiles>
 </project>

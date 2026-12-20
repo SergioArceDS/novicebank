@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TransferCompleted v1",
+  "description": "Topic transfer.events.v1, key transferId. The transfer reached COMPLETED. Never carries the full destination account number nor email addresses.",
+  "allOf": [
+    { "$ref": "envelope.schema.json" },
+    { "properties": { "payload": { "$ref": "#/$defs/destinationByType" } } }
+  ],
+  "properties": {
+    "type": { "const": "TransferCompleted" },
+    "schemaVersion": { "const": 1 },
+    "payload": {
+      "type": "object",
+      "required": ["transferId", "type", "initiatorId", "sourceAccountId", "destinationAccountNumberMasked", "amount",
+        "currency", "completedAt"],
+      "properties": {
+        "transferId": { "$ref": "envelope.schema.json#/$defs/uuid" },
+        "type": { "$ref": "envelope.schema.json#/$defs/transferType" },
+        "initiatorId": { "$ref": "envelope.schema.json#/$defs/customerId" },
+        "sourceAccountId": { "$ref": "envelope.schema.json#/$defs/uuid" },
+        "destinationAccountNumberMasked": { "$ref": "envelope.schema.json#/$defs/maskedAccountNumber" },
+        "destinationOwnerId": { "$ref": "envelope.schema.json#/$defs/customerId" },
+        "destinationAccountId": { "$ref": "envelope.schema.json#/$defs/uuid" },
+        "destinationBankCode": { "$ref": "envelope.schema.json#/$defs/bankCode" },
+        "amount": { "$ref": "envelope.schema.json#/$defs/amount" },
+        "currency": { "$ref": "envelope.schema.json#/$defs/currency" },
+        "completedAt": { "$ref": "envelope.schema.json#/$defs/instant" }
+      }
+    }
+  },
+  "$defs": {
+    "destinationByType": {
+      "if": { "properties": { "type": { "const": "INTERNAL" } } },
+      "then": {
+        "required": ["destinationOwnerId", "destinationAccountId"],
+        "not": { "required": ["destinationBankCode"] }
+      },
+      "else": {
+        "required": ["destinationBankCode"],
+        "not": { "anyOf": [{ "required": ["destinationOwnerId"] }, { "required": ["destinationAccountId"] }] }
+      }
+    }
+  }
+}

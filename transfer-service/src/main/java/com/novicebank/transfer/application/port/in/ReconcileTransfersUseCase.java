@@ -1,8 +1,10 @@
 package com.novicebank.transfer.application.port.in;
 
 import java.time.Duration;
+import java.util.UUID;
+import java.util.function.Consumer;
 
 public interface ReconcileTransfersUseCase {
 
-    ReconciliationRound reconcileDue(int batchSize, Duration claimLease);
+    int reconcileDue(int batchSize, Duration claimLease, Consumer<UUID> onEscalatedToManualReview);
 }

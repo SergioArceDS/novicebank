@@ -17,6 +17,7 @@ public class TestInfrastructure {
     public static final String LEDGER_COMMANDS = "ledger.commands.v1";
     public static final String LEDGER_EVENTS = "ledger.events.v1";
     public static final String LEDGER_EVENTS_DLT = "ledger.events.v1-dlt";
+    public static final String TRANSFER_EVENTS = "transfer.events.v1";
 
     private static final int PARTITIONS = 3;
 
@@ -43,7 +44,8 @@ public class TestInfrastructure {
         return new KafkaAdmin.NewTopics(
                 topic(LEDGER_COMMANDS),
                 topic(LEDGER_EVENTS),
-                topic(LEDGER_EVENTS_DLT));
+                topic(LEDGER_EVENTS_DLT),
+                topic(TRANSFER_EVENTS));
     }
 
     @Bean

@@ -73,6 +73,7 @@ services:
       KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
       KC_HEALTH_ENABLED: "true"
       NOVICEBANK_DEMO_PASSWORD: ${NOVICEBANK_DEMO_PASSWORD:?Copy .env.example to .env}
+      NOTIFICATION_SERVICE_CLIENT_SECRET: ${NOTIFICATION_SERVICE_CLIENT_SECRET:?Copy .env.example to .env}
     ports:
       - "127.0.0.1:8180:8080"
     volumes:
@@ -84,8 +85,17 @@ services:
       retries: 30
       start_period: 30s
 
+  mailpit:
+    image: axllent/mailpit:v1.35.1
+    ports:
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
+
   observability:
     image: grafana/otel-lgtm:0.43.0
+    volumes:
+      - ./infrastructure/grafana/provisioning/novicebank-dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/novicebank-dashboards.yaml:ro
+      - ./infrastructure/grafana/dashboards:/otel-lgtm/novicebank-dashboards:ro
     ports:
       - "127.0.0.1:3000:3000"
       - "127.0.0.1:4317:4317"

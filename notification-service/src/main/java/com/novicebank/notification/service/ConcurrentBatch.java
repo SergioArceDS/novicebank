@@ -1,4 +1,4 @@
-package com.novicebank.transfer.application.service;
+package com.novicebank.notification.service;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

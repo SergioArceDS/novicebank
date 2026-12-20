@@ -2,6 +2,7 @@ package com.novicebank.transfer.api;
 
 import com.novicebank.transfer.api.support.ApiIntegrationTest;
 import com.novicebank.transfer.api.support.ClearingNetworkStub;
+import com.novicebank.transfer.api.support.MessageContracts;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -14,6 +15,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -138,6 +140,11 @@ class ReconciliationIT extends ApiIntegrationTest {
         assertThat(manualReviewCount()).isGreaterThanOrEqualTo(escalatedBefore + 1);
         assertThat(output.getOut()).contains("ALERT: transfer " + id + " reached its reconciliation deadline");
         assertThat(commandTypes(id)).containsExactly("ReserveFunds");
+        assertThat(eventTypes(id)).containsExactly("TransferUnderReview");
+        String underReview = command(id, "TransferUnderReview");
+        MessageContracts.assertConforms(underReview);
+        assertThat(Instant.parse(json(underReview).get("payload").get("manualReviewSince").asString())
+                .truncatedTo(ChronoUnit.MICROS)).isEqualTo(instant(networkColumns(id).get("status_changed_at")));
         assertThat(hasPaymentInstruction(id)).isTrue();
         Map<String, Object> columns = networkColumns(id);
         assertThat(columns.get("next_network_attempt_at")).isNull();

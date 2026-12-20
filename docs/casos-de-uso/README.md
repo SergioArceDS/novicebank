@@ -44,7 +44,8 @@ Son configurables por variable de entorno. Estos son sus valores por defecto:
 | Primera consulta de conciliación | 5 s después del timeout de la red |
 | Límite de conciliación | 15 minutos |
 | Reintentos de un aviso por correo | Durante 24 horas |
-| Retención de avisos enviados | 30 días |
+| Retención de avisos en estado final | 30 días |
+| Retención de la inbox de notification-service | 14 días |
 
 ## Índice
 
@@ -59,9 +60,9 @@ Son configurables por variable de entorno. Estos son sus valores por defecto:
 | [UC-07](UC-07-transferencia-interbancaria.md) | Transferir a otro banco | 4 | transfer, account, red externa | Implementado |
 | [UC-08](UC-08-conciliar-transferencia.md) | Conciliar una transferencia sin confirmar | 4 | transfer, red externa | Implementado |
 | [UC-09](UC-09-resolver-revision-manual.md) | Resolver una transferencia en revisión manual | 4 | transfer, red externa | Implementado |
-| [UC-10](UC-10-avisos-por-correo.md) | Avisar por correo de las transferencias | 5 | notification, transfer | Especificado |
+| [UC-10](UC-10-avisos-por-correo.md) | Avisar por correo de las transferencias | 5 | notification, transfer | Implementado |
 
-Los casos de las fases 4 y 5 se especificaron al cerrar la fase 3, con lo aprendido hasta entonces. UC-10 pasará a `Implementado` al terminar la fase 5.
+Los casos de las fases 4 y 5 se especificaron al cerrar la fase 3, con lo aprendido hasta entonces.
 
 ## Requisitos no funcionales comunes
 

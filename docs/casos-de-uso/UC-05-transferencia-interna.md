@@ -274,7 +274,7 @@ Un número de cuenta no es una credencial como el de una tarjeta: el cliente lo 
 - **Nunca en la URL.** Por eso la validación previa es un `POST`.
 - **Enmascarado en las respuestas** de transferencias, igual que la contraparte en el extracto.
 - **Completo solo donde es imprescindible:** en el cuerpo de la orden del cliente, en la validación previa y en el mensaje `PostInternalTransfer`, porque account-service lo necesita para encontrar la cuenta destino aunque la validación previa no haya respondido. Es tráfico interno: en producción se protege con TLS y ACL en Kafka (fase 6).
-- **Enumeración de cuentas.** La validación previa permite probar números y saber cuáles admiten transferencias. Se mitiga con el dígito de control (un número inventado casi nunca es válido), con no revelar nada más que "puede recibir" y con el límite de peticiones por usuario de la fase 5.
+- **Enumeración de cuentas.** La validación previa permite probar números y saber cuáles admiten transferencias. Se mitiga con el dígito de control (un número inventado casi nunca es válido), con no revelar nada más que "puede recibir" y con el límite de 10 transferencias por minuto y usuario en el gateway ([ADR 0026](../adr/0026-limite-de-peticiones-por-usuario-en-el-gateway.md)).
 
 ## Tareas de implementación
 

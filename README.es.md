@@ -19,7 +19,7 @@ Cada patrón del proyecto resuelve un problema que el dominio ya tiene, y cada d
 | `account-service` | Cuentas, saldos, reservas de fondos y libro mayor de partida doble |
 | `transfer-service` | Ciclo de vida de la transferencia, idempotencia HTTP y orquestación de la saga |
 | `notification-service` | Avisos por correo al cliente a partir de eventos |
-| `api-gateway` | Punto de entrada único: enrutado, validación de JWT, CORS y, en la fase 5, límite de peticiones |
+| `api-gateway` | Punto de entrada único: enrutado, validación de JWT, CORS y límite de peticiones por usuario |
 | `discovery-server` | Registro de servicios con Eureka |
 | `clearing-network-simulator` | Red interbancaria externa simulada |
 
@@ -40,8 +40,8 @@ Cada fase termina con una etiqueta Git (`phase-0`, `phase-1`, …) para que se p
 | 2. Transferencias internas | Kafka, outbox, inbox, idempotencia, control de concurrencia y trazas distribuidas | ✅ Terminada |
 | 3. Borde | Gateway, Eureka, dos instancias de cuentas, balanceo de carga, reintentos y circuit breaker | ✅ Terminada |
 | 4. Transferencias interbancarias | Saga, compensación, conciliación y revisión manual contra una red simulada | ✅ Terminada |
-| 5. Operación | Avisos por correo, límite de peticiones, dashboards y pruebas de carga | ⏳ Siguiente |
-| 6. Despliegue | Kubernetes y después AWS | Planificada |
+| 5. Operación | Avisos por correo, límite de peticiones, dashboards y pruebas de carga | ✅ Terminada |
+| 6. Despliegue | Kubernetes y después AWS | ⏳ Siguiente |
 
 ## Puesta en marcha
 
@@ -78,7 +78,7 @@ Para levantar también Kafka UI: `docker compose --profile tools up -d`.
 ./mvnw verify
 ```
 
-En PowerShell: `.\mvnw.cmd verify`. Las pruebas de integración arrancan PostgreSQL y Kafka con Testcontainers. Las de punta a punta, en `e2e-tests`, arrancan además Keycloak y los jars empaquetados: discovery-server, dos instancias de account-service, transfer-service, el gateway, por el que entran todas las peticiones, y el simulador de la red de compensación. Docker debe estar en marcha.
+En PowerShell: `.\mvnw.cmd verify`. Las pruebas de integración arrancan PostgreSQL y Kafka con Testcontainers, y Mailpit en las de notification-service. Las de punta a punta, en `e2e-tests`, arrancan además Keycloak, Mailpit y los jars empaquetados: discovery-server, dos instancias de account-service, transfer-service, notification-service, el gateway, por el que entran todas las peticiones, y el simulador de la red de compensación. Docker debe estar en marcha.
 
 ### 4. Arrancar los servicios
 
@@ -89,12 +89,13 @@ java -jar account-service/target/account-service-0.1.0-SNAPSHOT.jar
 SERVER_PORT=8084 java -jar account-service/target/account-service-0.1.0-SNAPSHOT.jar
 java -jar clearing-network-simulator/target/clearing-network-simulator-0.1.0-SNAPSHOT.jar
 java -jar transfer-service/target/transfer-service-0.1.0-SNAPSHOT.jar
+java -jar notification-service/target/notification-service-0.1.0-SNAPSHOT.jar
 java -jar api-gateway/target/api-gateway-0.1.0-SNAPSHOT.jar
 ```
 
 Arranca cada proceso en su propia terminal y, primero, discovery-server: los demás se registran en él. Arranca el simulador de la red antes que transfer-service: si no, sus primeras llamadas se rechazan y abren durante unos segundos el circuit breaker hacia la red. La segunda instancia de account-service es opcional y solo cambia el puerto; en PowerShell, `$env:SERVER_PORT=8084` antes del `java -jar`. Cada servicio aplica sus migraciones de Flyway al arrancar y lee las credenciales de su base de datos del `.env`.
 
-Todas las peticiones entran por el gateway, en el puerto 8080. Los puertos de los servicios siguen abiertos para depurar. CORS está cerrado por defecto: para llamar desde un navegador, arranca el gateway con `GATEWAY_CORS_ALLOWED_ORIGINS` (por ejemplo, `http://localhost:5173`).
+Todas las peticiones entran por el gateway, en el puerto 8080. Los puertos de los servicios siguen abiertos para depurar. CORS está cerrado por defecto: para llamar desde un navegador, arranca el gateway con `GATEWAY_CORS_ALLOWED_ORIGINS` (por ejemplo, `http://localhost:5173`). Cada usuario puede hacer 120 peticiones por minuto y crear 10 transferencias por minuto; al superarlo, el gateway responde `429` con `Retry-After`. Se ajusta con `GATEWAY_RATE_LIMIT_CAPACITY` y `GATEWAY_TRANSFER_CREATION_LIMIT_CAPACITY`.
 
 ### Endpoints locales
 
@@ -104,9 +105,11 @@ Todas las peticiones entran por el gateway, en el puerto 8080. Los puertos de lo
 | Panel de Eureka | http://localhost:8761 |
 | account-service | http://localhost:8081 y http://localhost:8084 |
 | transfer-service | http://localhost:8082 |
+| notification-service | http://localhost:8083 (solo Actuator: no tiene API pública) |
 | clearing-network-simulator | http://127.0.0.1:8090 (su API `/admin` no tiene autenticación, por eso solo escucha en la interfaz local) |
 | Consola de administración de Keycloak | http://localhost:8180 (usuario `admin`, contraseña en `.env`) |
-| Grafana | http://localhost:3000 |
+| Grafana | http://localhost:3000 (carpeta NoviceBank: salud de los servicios y negocio) |
+| Mailpit (correos de prueba) | http://localhost:8025 (SMTP en `localhost:1025`) |
 | Kafka UI (perfil `tools`) | http://localhost:8085 |
 | PostgreSQL | `localhost:5432` |
 | Kafka | `localhost:9092` |
@@ -200,14 +203,16 @@ curl -s -X POST http://localhost:8080/api/v1/manual-reviews/$TRANSFER/resolution
 novicebank/
 ├── docs/                  arquitectura, ADR, convenciones de la API y casos de uso
 ├── contracts/             JSON Schema de los mensajes de Kafka
-├── infrastructure/        configuración de PostgreSQL, Kafka y Keycloak, y scripts
+├── infrastructure/        configuración de PostgreSQL, Kafka, Keycloak y Grafana, y scripts
 ├── architecture-rules/    reglas de ArchUnit compartidas por los servicios hexagonales
 ├── discovery-server/      registro de servicios con Eureka
 ├── api-gateway/           punto de entrada único
 ├── account-service/
 ├── transfer-service/
+├── notification-service/ avisos por correo a partir de los eventos de transferencias
 ├── clearing-network-simulator/ red interbancaria externa simulada
 ├── e2e-tests/             pruebas de punta a punta contra los servicios empaquetados
+├── load-tests/            pruebas de carga con Gatling (perfil `load`)
 └── compose.yaml
 ```
 
@@ -220,3 +225,4 @@ novicebank/
 | [Casos de uso](docs/casos-de-uso/README.md) | Requisitos y criterios de aceptación por fase |
 | [Convenciones de la API](docs/api/convenciones.md) | Autenticación, importes, idempotencia, errores y paginación |
 | [Mensajes](docs/api/mensajes.md) | Topics y contratos de Kafka |
+| [Pruebas de carga](docs/pruebas-de-carga.md) | Cómo lanzarlas, resultados y ajustes de resiliencia |
