@@ -1,6 +1,6 @@
 # NoviceBank: diseño y arquitectura
 
-Estado: **v0.8**, 19 de diciembre de 2026. Las fases 1 a 5 están implementadas: cuentas en account-service, transferencias internas entre account-service y transfer-service, el borde, con api-gateway, discovery-server y dos instancias de account-service, las transferencias interbancarias contra clearing-network-simulator, con conciliación y revisión manual, y la operación: avisos por correo en notification-service, límite de peticiones en el gateway, logs y dashboards en Grafana y pruebas de carga con Gatling. Las decisiones de base están confirmadas en la [sección 12](#12-decisiones-confirmadas).
+Estado: **v0.9**, 19 de diciembre de 2026. Las seis fases están implementadas: cuentas en account-service, transferencias internas entre account-service y transfer-service, el borde, con api-gateway, discovery-server y dos instancias de account-service, las transferencias interbancarias contra clearing-network-simulator, con conciliación y revisión manual, y la operación: avisos por correo en notification-service, límite de peticiones en el gateway, logs y dashboards en Grafana y pruebas de carga con Gatling, y los contenedores: una imagen Docker por servicio y el sistema completo con Docker Compose. Las decisiones de base están confirmadas en la [sección 12](#12-decisiones-confirmadas).
 
 | Documento | Contenido |
 |---|---|
@@ -27,7 +27,7 @@ El proyecto está bien hecho si estas reglas se cumplen siempre, también con re
 
 ### Fuera de alcance en la v1
 
-Frontend, tarjetas, préstamos, intereses, comisiones, cambio de divisas y un proceso real de verificación de identidad (KYC).
+Frontend, tarjetas, préstamos, intereses, comisiones, cambio de divisas, un proceso real de verificación de identidad (KYC) y el despliegue en Kubernetes o en la nube.
 
 ## 2. La decisión que da forma al diseño
 
@@ -323,11 +323,11 @@ Medido en la fase 3 con una de las dos instancias de account-service terminada d
 
 ## 10. Estructura del código
 
-Monorepo Maven, con un módulo y una imagen Docker por servicio.
+Monorepo Maven, con un módulo y una imagen Docker por servicio. Cada módulo de servicio tiene su propio `Dockerfile` ([ADR 0030](adr/0030-imagenes-docker-y-sistema-completo-en-compose.md)).
 
 ```text
 novicebank/
-├── compose.yaml               infraestructura local
+├── compose.yaml               infraestructura local y, con el perfil `app`, los servicios
 ├── docs/                      arquitectura, ADR y casos de uso
 ├── contracts/                 JSON Schema de los mensajes
 ├── infrastructure/            configuración de PostgreSQL, Kafka, Keycloak y Grafana, y scripts
@@ -381,10 +381,11 @@ com.novicebank.transfer
 | API | springdoc-openapi 3.3.0 |
 | Observabilidad | OpenTelemetry, Micrometer, Grafana con Prometheus, Loki y Tempo. Trazas, métricas y logs por OTLP, y dashboards versionados en `infrastructure/grafana/` ([ADR 0027](adr/0027-logs-en-loki-y-dashboards-como-codigo.md)) |
 | Pruebas | JUnit, Testcontainers, ArchUnit |
+| Contenedores | Docker con un `Dockerfile` multi-stage por servicio sobre Eclipse Temurin 21 y Docker Compose ([ADR 0030](adr/0030-imagenes-docker-y-sistema-completo-en-compose.md)) |
 
 - **Gateway Web MVC y no WebFlux:** todo el proyecto queda con un único modelo de programación bloqueante, más fácil de aprender y depurar. Los virtual threads cubren la concurrencia que se necesita aquí.
 - **Sin Config Server:** con pocos servicios, las variables de entorno bastan y se evita otra pieza que debe estar viva al arrancar.
-- **Eureka y Kubernetes se solapan:** Kubernetes ya ofrece descubrimiento y balanceo. Eureka se usa con Docker Compose y se desactiva con un perfil en Kubernetes.
+- **Eureka y no el descubrimiento de un orquestador:** con Docker Compose no hay otro mecanismo de descubrimiento ni de balanceo en el cliente, y Eureka los deja a la vista. Quien lleve el sistema a Kubernetes debería desactivarlo y usar los Services del clúster.
 
 ### Pruebas
 
@@ -393,6 +394,7 @@ com.novicebank.transfer
 - **Gateway:** contra servidores HTTP reales que hacen de servicios y con tokens firmados en la propia prueba. Cubren rutas, autenticación, cabeceras, CORS, timeouts, caída de instancias y el reintento.
 - **Contratos:** cada servicio valida contra los JSON Schema de `contracts/` los mensajes que publica y los que recibe en sus pruebas ([ADR 0017](adr/0017-contratos-de-mensajes-y-pruebas-de-punta-a-punta.md)).
 - **Extremo a extremo:** pocas, sobre los flujos de la sección 5. El módulo `e2e-tests` ejecuta los jars empaquetados contra PostgreSQL, Kafka, Keycloak y Mailpit en Testcontainers: discovery-server, dos instancias de account-service, transfer-service, notification-service, el gateway, por el que entran todas las peticiones, y el simulador de la red de compensación. Puede detener un servicio, pausar Kafka o el servidor de correo, o provocar caídas y fallos aleatorios en la red. Los correos se comprueban con la API HTTP de Mailpit, buscando la referencia de la transferencia.
+- **Contenedores:** CI construye las imágenes, levanta el sistema completo con Docker Compose y ejecuta `app-smoke-test.sh`, que envía una transferencia interna por el gateway y busca su correo en Mailpit.
 - **Las que demuestran el diseño:**
   - 1.000 transferencias concurrentes cruzadas terminan con suma cero y ningún saldo negativo (fase 2, `e2e-tests`).
   - 50 peticiones simultáneas con la misma clave crean una sola transferencia (fase 2, `e2e-tests`).
@@ -413,7 +415,7 @@ Cada fase termina en algo que funciona y se puede mostrar.
 | **3. Borde** | Gateway, Eureka, dos instancias de cuentas, balanceo y circuit breaker en la validación previa | Enrutado, balanceo, circuit breaker |
 | **4. Interbancaria** | Simulador y flujo 5.2 completo | Saga, compensación, conciliación |
 | **5. Operación** | Avisos por correo, límite de peticiones, dashboards y pruebas de carga | Observabilidad y fallos provocados |
-| **6. Despliegue** | Kubernetes y después AWS | Probes, escalado, infraestructura como código |
+| **6. Contenedores** | Imagen Docker de cada servicio y el sistema completo con Docker Compose | Dockerfile multi-stage, capas, imágenes sin privilegios, healthchecks y orden de arranque |
 
 Las trazas entran en la fase 2 porque depurar un flujo asíncrono sin ellas es ir a ciegas. El contexto de traza se guarda en el outbox para no perderlo entre la petición y la publicación.
 
@@ -438,7 +440,7 @@ La especificación detallada está en [`casos-de-uso/`](casos-de-uso/README.md).
 
 | # | Decisión | Elección | Motivo |
 |---|---|---|---|
-| D1 | Alcance de la v1 | Fases 0 a 5, con transferencia interbancaria. Kubernetes y AWS van después | Sin la interbancaria, la saga y buena parte de la resiliencia pierden su motivo |
+| D1 | Alcance de la v1 | Fases 0 a 6, con transferencia interbancaria y el sistema en contenedores. Sin Kubernetes ni AWS | Sin la interbancaria, la saga y buena parte de la resiliencia pierden su motivo. Todo se ejecuta gratis en un portátil |
 | D2 | Identidad | Keycloak | Estándar, realista y sin código de autenticación propio |
 | D3 | Versiones | Spring Boot 4.2.0 con Spring Cloud 2026.0.0 | Ver la nota siguiente |
 | D4 | Idioma | Código en inglés, documentación en español, README en ambos idiomas | |

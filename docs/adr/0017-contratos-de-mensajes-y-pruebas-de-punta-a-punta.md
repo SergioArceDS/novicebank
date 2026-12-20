@@ -21,7 +21,7 @@ En la fase 2 dos servicios se comunican por Kafka sin compartir clases (sección
 - **Contract testing con Spring Cloud Contract o Pact.** Resuelve lo mismo con más maquinaria: stubs generados, un broker de contratos y el ciclo de publicar y verificar. Con dos servicios en el mismo repositorio, un schema versionado junto al código basta.
 - **Pruebas de punta a punta contra Docker Compose.** Dependen de que el entorno local esté levantado y usan puertos fijos, que chocan con el entorno del desarrollador. Testcontainers usa puertos aleatorios y no deja nada detrás.
 - **Arrancar los dos servicios dentro de la JVM de la prueba.** Los dos tienen un `application.yml` y migraciones en `db/migration` en la raíz del classpath, así que se pisarían. Además, no permitiría simular la caída de un proceso.
-- **Imágenes Docker de los servicios.** Es lo más fiel a producción, pero construir las imágenes en cada build es lento. Llegará con el despliegue de la fase 6.
+- **Imágenes Docker de los servicios.** Es lo más fiel a producción, pero construir las imágenes en cada build es lento. Llegaron en la fase 6 para arrancar el sistema completo, pero las pruebas de punta a punta siguen con los jars por velocidad ([ADR 0030](0030-imagenes-docker-y-sistema-completo-en-compose.md)).
 
 ## Consecuencias
 

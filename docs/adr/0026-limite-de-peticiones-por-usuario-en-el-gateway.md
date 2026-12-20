@@ -12,7 +12,7 @@ El [ADR 0007](0007-gateway-web-mvc.md) dejó el límite de peticiones para la fa
 
 La validación previa (`POST /api/v1/transfer-eligibility-checks`) no se expone en el gateway ([ADR 0019](0019-responsabilidades-del-gateway-en-el-borde.md)). Un cliente solo la provoca al crear una transferencia, así que el límite estricto tiene que aplicarse a `POST /api/v1/transfers`.
 
-Hay un solo gateway. Las réplicas en Kubernetes llegan en la fase 6.
+Hay un solo gateway.
 
 ### Prueba de concepto
 
@@ -47,7 +47,7 @@ Spring Cloud Gateway 5.1 sobre Web MVC trae `Bucket4jFilterFunctions.rateLimit`.
 
 ## Consecuencias
 
-- Los contadores se pierden al reiniciar el gateway, y cada réplica tendrá los suyos. En la fase 6, con varias réplicas, habrá que compartirlos (Redis) o dividir los límites entre el número de réplicas. Solo cambia el almacén: el filtro y la respuesta se mantienen.
+- Los contadores se pierden al reiniciar el gateway, y cada réplica tendrá los suyos. Si algún día hay varias réplicas, habrá que compartirlos (Redis) o dividir los límites entre el número de réplicas. Solo cambia el almacén: el filtro y la respuesta se mantienen.
 - La enumeración de cuentas queda en 10 intentos por minuto y usuario. Un atacante con muchas cuentas de usuario podría repartir los intentos, pero cada una tiene que autenticarse en Keycloak.
 - Las pruebas de punta a punta, que lanzan cientos de transferencias con el mismo usuario, arrancan el gateway con límites muy altos. El `429` se prueba en las pruebas de integración del gateway (`RateLimitIT`).
 - Cada rechazo suma en el contador `gateway.rate_limit.rejected`, con la etiqueta `limit` (`general` o `transfer-creation`). Se registra al arrancar para que Prometheus cuente bien el primer rechazo ([ADR 0027](0027-logs-en-loki-y-dashboards-como-codigo.md)).

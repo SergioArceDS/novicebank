@@ -27,7 +27,7 @@ Las consultas viajan por HTTP y las órdenes que mueven dinero, por Kafka, con o
 
 ## Stack
 
-Java 21 · Spring Boot 4.2 · Spring Cloud 2026.0 (Gateway, Eureka, LoadBalancer) · Resilience4j · PostgreSQL 18 · Apache Kafka 4.4 (KRaft) · Keycloak 26 · Flyway · OpenTelemetry con Grafana · JUnit 5, Testcontainers y ArchUnit · Docker Compose
+Java 21 · Spring Boot 4.2 · Spring Cloud 2026.0 (Gateway, Eureka, LoadBalancer) · Resilience4j · PostgreSQL 18 · Apache Kafka 4.4 (KRaft) · Keycloak 26 · Flyway · OpenTelemetry con Grafana · JUnit 5, Testcontainers y ArchUnit · Docker (imágenes multi-stage) y Docker Compose
 
 ## Hoja de ruta
 
@@ -41,15 +41,17 @@ Cada fase termina con una etiqueta Git (`phase-0`, `phase-1`, …) para que se p
 | 3. Borde | Gateway, Eureka, dos instancias de cuentas, balanceo de carga, reintentos y circuit breaker | ✅ Terminada |
 | 4. Transferencias interbancarias | Saga, compensación, conciliación y revisión manual contra una red simulada | ✅ Terminada |
 | 5. Operación | Avisos por correo, límite de peticiones, dashboards y pruebas de carga | ✅ Terminada |
-| 6. Despliegue | Kubernetes y después AWS | ⏳ Siguiente |
+| 6. Contenedores | Una imagen Docker por servicio y el sistema completo con Docker Compose | ✅ Terminada |
+
+Kubernetes y AWS no forman parte del proyecto: AWS necesita una cuenta de pago, y un orquestador se aprende mejor por separado que encima de todo lo demás. Las imágenes quedan listas para quien quiera dar ese paso ([ADR 0030](docs/adr/0030-imagenes-docker-y-sistema-completo-en-compose.md)).
 
 ## Puesta en marcha
 
 ### Requisitos
 
-- Docker Desktop (o Docker Engine con Compose v2)
-- JDK 21
+- Docker Desktop (o Docker Engine con Compose v2), con al menos 8 GB de memoria para el sistema completo
 - Git
+- JDK 21, solo para compilar y probar con Maven o arrancar los servicios como jars
 
 No hace falta instalar Maven: el proyecto incluye Maven Wrapper.
 
@@ -82,6 +84,21 @@ En PowerShell: `.\mvnw.cmd verify`. Las pruebas de integración arrancan Postgre
 
 ### 4. Arrancar los servicios
 
+#### Opción A: todo en Docker
+
+```bash
+docker compose --profile app up -d --build --wait
+./infrastructure/scripts/app-smoke-test.sh
+```
+
+El perfil `app` añade los servicios a la infraestructura: discovery-server, dos instancias de account-service, transfer-service, notification-service, el gateway y el simulador de la red de compensación. Cada servicio tiene su propio `Dockerfile` multi-stage (por ejemplo, [`account-service/Dockerfile`](account-service/Dockerfile)): Maven compila el módulo dentro de Docker, y la imagen recibe solo sus capas de Spring Boot sobre un JRE, con un usuario sin privilegios. El contexto de build es la raíz del repositorio porque Maven necesita el `pom.xml` padre. El primer build tarda unos minutos porque descarga las dependencias de Maven; los siguientes reutilizan la caché. Compose arranca los servicios en orden y espera a sus healthchecks.
+
+El smoke test de la aplicación comprueba las dos instancias de account-service en Eureka, envía una transferencia interna por el gateway hasta que queda `COMPLETED` y busca su correo en Mailpit. En el host solo se publican el gateway (8080), el panel de Eureka (8761) y el simulador (8090). `docker compose --profile app down` lo para todo; con `--volumes` borra también los datos.
+
+#### Opción B: los servicios como jars
+
+Sirve para depurar un servicio desde el IDE. Para antes el perfil `app`: las dos opciones usan los mismos puertos.
+
 ```bash
 ./mvnw package -DskipTests
 java -jar discovery-server/target/discovery-server-0.1.0-SNAPSHOT.jar
@@ -103,9 +120,9 @@ Todas las peticiones entran por el gateway, en el puerto 8080. Los puertos de lo
 |---|---|
 | api-gateway | http://localhost:8080 |
 | Panel de Eureka | http://localhost:8761 |
-| account-service | http://localhost:8081 y http://localhost:8084 |
-| transfer-service | http://localhost:8082 |
-| notification-service | http://localhost:8083 (solo Actuator: no tiene API pública) |
+| account-service | http://localhost:8081 y http://localhost:8084 (solo como jars) |
+| transfer-service | http://localhost:8082 (solo como jars) |
+| notification-service | http://localhost:8083 (solo como jars; solo Actuator: no tiene API pública) |
 | clearing-network-simulator | http://127.0.0.1:8090 (su API `/admin` no tiene autenticación, por eso solo escucha en la interfaz local) |
 | Consola de administración de Keycloak | http://localhost:8180 (usuario `admin`, contraseña en `.env`) |
 | Grafana | http://localhost:3000 (carpeta NoviceBank: salud de los servicios y negocio) |
@@ -207,13 +224,13 @@ novicebank/
 ├── architecture-rules/    reglas de ArchUnit compartidas por los servicios hexagonales
 ├── discovery-server/      registro de servicios con Eureka
 ├── api-gateway/           punto de entrada único
-├── account-service/
+├── account-service/       cada módulo de servicio tiene su propio Dockerfile
 ├── transfer-service/
 ├── notification-service/ avisos por correo a partir de los eventos de transferencias
 ├── clearing-network-simulator/ red interbancaria externa simulada
 ├── e2e-tests/             pruebas de punta a punta contra los servicios empaquetados
 ├── load-tests/            pruebas de carga con Gatling (perfil `load`)
-└── compose.yaml
+└── compose.yaml           infraestructura y, con el perfil `app`, los servicios
 ```
 
 ## Documentación

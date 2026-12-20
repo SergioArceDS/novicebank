@@ -32,7 +32,7 @@ Con los valores por defecto de Eureka, pensados para producción, una instancia 
 - **Valores por defecto de Eureka:** adecuados para un registro con cientos de instancias y particiones de red reales. En local, la *self-preservation* mantendría instancias muertas durante minutos.
 - **`@LoadBalanced` sobre un `RestClient.Builder`:** obliga a declarar un builder propio que sustituye al de Spring Boot. El cliente Eureka lo usaría también para hablar con el registro, y dejaría de funcionar. Además se perderían los timeouts, el reenvío del token y la traza configurados en el builder de Boot.
 - **Caché de LoadBalancer con Caffeine:** es lo que recomienda Spring Cloud en producción, pero añade una dependencia para cachear algo que el cliente Eureka ya cachea.
-- **Descubrimiento de Kubernetes:** se usará en la fase 6. Eureka se desactivará allí con un perfil.
+- **Descubrimiento de Kubernetes:** se pensó para la fase 6, con Eureka desactivado por un perfil. La fase 6 acabó siendo contenedores, sin Kubernetes ni AWS ([ADR 0030](0030-imagenes-docker-y-sistema-completo-en-compose.md)).
 
 ## Consecuencias
 

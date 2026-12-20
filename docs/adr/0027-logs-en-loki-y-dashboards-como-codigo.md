@@ -60,4 +60,4 @@ Sin los logs en Loki, responder "¿qué le pasó a esta transferencia?" obliga a
 - **Limitaciones de los paneles:**
   - Las cifras del periodo que salen de contadores de Prometheus son aproximadas: `increase()` extrapola en los extremos del periodo.
   - Los paneles de Loki dependen del texto de los logs. Si cambia una línea de estado, hay que actualizar el dashboard además de las pruebas de punta a punta.
-- La telemetría local no tiene volumen persistente: se pierde al recrear el contenedor `observability`. Es suficiente para desarrollo, no para producción (fase 6).
+- La telemetría local no tiene volumen persistente: se pierde al recrear el contenedor `observability`. Es suficiente para desarrollo, no para producción.

@@ -26,7 +26,7 @@ Enviar correos plantea tres preguntas: con qué servidor, de dónde sale la dire
 - **Tabla propia de contactos en notification-service:** no hay ningún momento en que se pueda rellenar sin un `customer-service`, que la v1 no tiene ([arquitectura, sección 3](../arquitectura.md#3-componentes)).
 - **Enviar desde el consumidor de Kafka:** un servidor de correo lento bloquearía la partición, y un fallo obligaría a reprocesar el mensaje entero.
 - **GreenMail para las pruebas:** funciona dentro de la JVM, pero añade una dependencia. Mailpit ya está en Compose y se usa igual en Testcontainers.
-- **Un proveedor real (SES, SendGrid):** queda para el despliegue en AWS de la fase 6. Cambiar Mailpit por otro servidor SMTP es solo configuración.
+- **Un proveedor real (SES, SendGrid):** se pensó para un despliegue en AWS. La fase 6 acabó siendo contenedores, sin Kubernetes ni AWS ([ADR 0030](0030-imagenes-docker-y-sistema-completo-en-compose.md)). Cambiar Mailpit por otro servidor SMTP es solo configuración.
 
 ## Consecuencias
 

@@ -31,10 +31,10 @@ jobs:
       - name: Build and run tests
         run: ./mvnw -B -ntp verify
 
-  infrastructure:
-    name: Infrastructure smoke test
+  containers:
+    name: Container smoke tests
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -45,13 +45,22 @@ jobs:
       - name: Start infrastructure
         run: docker compose --env-file .env.example up --detach --wait --wait-timeout 300
 
-      - name: Run smoke test
+      - name: Run infrastructure smoke test
         run: ENV_FILE=.env.example ./infrastructure/scripts/smoke-test.sh
+
+      - name: Build service images
+        run: docker compose --env-file .env.example --profile app build
+
+      - name: Start services
+        run: docker compose --env-file .env.example --profile app up --detach --wait --wait-timeout 420
+
+      - name: Run application smoke test
+        run: ENV_FILE=.env.example ./infrastructure/scripts/app-smoke-test.sh
 
       - name: Show container logs
         if: failure()
-        run: docker compose --env-file .env.example logs --no-color
+        run: docker compose --env-file .env.example --profile app logs --no-color
 
-      - name: Stop infrastructure
+      - name: Stop containers
         if: always()
-        run: docker compose --env-file .env.example down --volumes
+        run: docker compose --env-file .env.example --profile app down --volumes

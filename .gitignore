@@ -122,7 +122,7 @@ node_modules/
 npm-debug.log*
 yarn-error.log*
 
-# --- Terraform (fase de despliegue) ---
+# --- Terraform (por si alguien lo despliega en la nube) ---
 .terraform/
 *.tfstate
 *.tfstate.*

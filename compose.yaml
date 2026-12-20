@@ -1,5 +1,20 @@
 name: novicebank
 
+x-service-defaults: &service-defaults
+  profiles: ["app"]
+  restart: unless-stopped
+  stop_grace_period: 30s
+  deploy:
+    resources:
+      limits:
+        memory: 768M
+  healthcheck:
+    test: ["CMD-SHELL", "curl -fsS http://localhost:$${SERVER_PORT}/actuator/health/readiness > /dev/null || exit 1"]
+    interval: 10s
+    timeout: 5s
+    retries: 12
+    start_period: 60s
+
 services:
   postgres:
     image: postgres:18.7-alpine
@@ -112,6 +127,167 @@ services:
       KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092
     ports:
       - "127.0.0.1:8085:8080"
+
+  discovery-server:
+    <<: *service-defaults
+    build:
+      context: .
+      dockerfile: discovery-server/Dockerfile
+    image: novicebank/discovery-server:local
+    environment:
+      SERVER_PORT: 8761
+      EUREKA_INSTANCE_HOSTNAME: discovery-server
+    ports:
+      - "127.0.0.1:8761:8761"
+
+  account-service-1:
+    <<: *service-defaults
+    build:
+      context: .
+      dockerfile: account-service/Dockerfile
+    image: novicebank/account-service:local
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+      discovery-server:
+        condition: service_healthy
+    environment:
+      SERVER_PORT: 8081
+      EUREKA_INSTANCE_HOSTNAME: account-service-1
+      EUREKA_URL: http://discovery-server:8761/eureka/
+      ACCOUNT_DB_URL: jdbc:postgresql://postgres:5432/account_db
+      ACCOUNT_DB_PASSWORD: ${ACCOUNT_DB_PASSWORD:?Copy .env.example to .env}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/novicebank/protocol/openid-connect/certs
+      OTLP_TRACES_ENDPOINT: http://observability:4318/v1/traces
+      OTLP_LOGS_ENDPOINT: http://observability:4318/v1/logs
+      OTLP_METRICS_ENDPOINT: http://observability:4318/v1/metrics
+
+  account-service-2:
+    <<: *service-defaults
+    image: novicebank/account-service:local
+    pull_policy: never
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+      discovery-server:
+        condition: service_healthy
+    environment:
+      SERVER_PORT: 8081
+      EUREKA_INSTANCE_HOSTNAME: account-service-2
+      EUREKA_URL: http://discovery-server:8761/eureka/
+      ACCOUNT_DB_URL: jdbc:postgresql://postgres:5432/account_db
+      ACCOUNT_DB_PASSWORD: ${ACCOUNT_DB_PASSWORD:?Copy .env.example to .env}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/novicebank/protocol/openid-connect/certs
+      OTLP_TRACES_ENDPOINT: http://observability:4318/v1/traces
+      OTLP_LOGS_ENDPOINT: http://observability:4318/v1/logs
+      OTLP_METRICS_ENDPOINT: http://observability:4318/v1/metrics
+
+  clearing-network-simulator:
+    <<: *service-defaults
+    build:
+      context: .
+      dockerfile: clearing-network-simulator/Dockerfile
+    image: novicebank/clearing-network-simulator:local
+    environment:
+      SERVER_PORT: 8090
+      SERVER_ADDRESS: 0.0.0.0
+      OTLP_TRACES_ENDPOINT: http://observability:4318/v1/traces
+      OTLP_LOGS_ENDPOINT: http://observability:4318/v1/logs
+      OTLP_METRICS_ENDPOINT: http://observability:4318/v1/metrics
+    ports:
+      - "127.0.0.1:8090:8090"
+
+  transfer-service:
+    <<: *service-defaults
+    build:
+      context: .
+      dockerfile: transfer-service/Dockerfile
+    image: novicebank/transfer-service:local
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+      discovery-server:
+        condition: service_healthy
+      clearing-network-simulator:
+        condition: service_healthy
+    environment:
+      SERVER_PORT: 8082
+      EUREKA_INSTANCE_HOSTNAME: transfer-service
+      EUREKA_URL: http://discovery-server:8761/eureka/
+      TRANSFER_DB_URL: jdbc:postgresql://postgres:5432/transfer_db
+      TRANSFER_DB_PASSWORD: ${TRANSFER_DB_PASSWORD:?Copy .env.example to .env}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/novicebank/protocol/openid-connect/certs
+      CLEARING_NETWORK_URL: http://clearing-network-simulator:8090
+      OTLP_TRACES_ENDPOINT: http://observability:4318/v1/traces
+      OTLP_LOGS_ENDPOINT: http://observability:4318/v1/logs
+      OTLP_METRICS_ENDPOINT: http://observability:4318/v1/metrics
+
+  notification-service:
+    <<: *service-defaults
+    build:
+      context: .
+      dockerfile: notification-service/Dockerfile
+    image: novicebank/notification-service:local
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+      discovery-server:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+    environment:
+      SERVER_PORT: 8083
+      EUREKA_INSTANCE_HOSTNAME: notification-service
+      EUREKA_URL: http://discovery-server:8761/eureka/
+      NOTIFICATION_DB_URL: jdbc:postgresql://postgres:5432/notification_db
+      NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?Copy .env.example to .env}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      KEYCLOAK_URL: http://keycloak:8080
+      NOTIFICATION_SERVICE_CLIENT_SECRET: ${NOTIFICATION_SERVICE_CLIENT_SECRET:?Copy .env.example to .env}
+      MAIL_HOST: mailpit
+      OTLP_TRACES_ENDPOINT: http://observability:4318/v1/traces
+      OTLP_LOGS_ENDPOINT: http://observability:4318/v1/logs
+      OTLP_METRICS_ENDPOINT: http://observability:4318/v1/metrics
+
+  api-gateway:
+    <<: *service-defaults
+    build:
+      context: .
+      dockerfile: api-gateway/Dockerfile
+    image: novicebank/api-gateway:local
+    depends_on:
+      discovery-server:
+        condition: service_healthy
+      account-service-1:
+        condition: service_healthy
+      account-service-2:
+        condition: service_healthy
+      transfer-service:
+        condition: service_healthy
+    environment:
+      SERVER_PORT: 8080
+      EUREKA_INSTANCE_HOSTNAME: api-gateway
+      EUREKA_URL: http://discovery-server:8761/eureka/
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/novicebank/protocol/openid-connect/certs
+      GATEWAY_CORS_ALLOWED_ORIGINS: ${GATEWAY_CORS_ALLOWED_ORIGINS:-}
+      OTLP_TRACES_ENDPOINT: http://observability:4318/v1/traces
+      OTLP_LOGS_ENDPOINT: http://observability:4318/v1/logs
+      OTLP_METRICS_ENDPOINT: http://observability:4318/v1/metrics
+    ports:
+      - "127.0.0.1:8080:8080"
 
 volumes:
   postgres-data:

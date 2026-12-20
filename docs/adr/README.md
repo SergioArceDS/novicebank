@@ -33,3 +33,4 @@ Un ADR documenta una decisión importante: el contexto, lo que se eligió, las a
 | [0027](0027-logs-en-loki-y-dashboards-como-codigo.md) | Logs en Loki por OTLP y dashboards como código | Aceptado |
 | [0028](0028-pruebas-de-carga-con-gatling.md) | Pruebas de carga con Gatling en un perfil de Maven | Aceptado |
 | [0029](0029-planificador-por-tarea-y-llamadas-en-curso-a-la-red.md) | Un hilo por tarea programada y llamadas en curso a la red sin esperar al lote | Aceptado |
+| [0030](0030-imagenes-docker-y-sistema-completo-en-compose.md) | Un Dockerfile por servicio y el sistema completo en Compose | Aceptado |
